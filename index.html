@@ -1,0 +1,2366 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Self-hosted LLM · vLLM + Portainer + Netdata</title>
+<meta name="description" content="Case study song ngữ: chạy cụm inference LLM nội bộ theo chuẩn MLOps với vLLM, LiteLLM, Portainer CE và Netdata — kiến trúc, metrics, bài học vận hành.">
+<meta name="theme-color" content="#0c0f14">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Self-hosted LLM · vLLM + Portainer CE + Netdata">
+<meta property="og:description" content="Chạy được model mất mười phút. Vận hành được mới là phần còn lại — case study MLOps cho cụm LLM nội bộ.">
+<meta property="og:image" content="diagrams/architecture-llm-noi-bo.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:ital,wght@0,400;0,500;0,600;0,700;1,400&family=Space+Grotesk:wght@600;700;800&display=swap" rel="stylesheet">
+<style>
+
+  :root {
+    --bg: #fffcf9;
+    --bg-elevated: #ffffff;
+    --surface: #f3efe8;
+    --surface-2: #e8e2d8;
+    --text: #1e293b;
+    --text-muted: #64748b;
+    --line: rgba(18, 21, 26, 0.08);
+    --line-strong: rgba(18, 21, 26, 0.14);
+    --accent: #0d6e6e;
+    --accent-hover: #0a5757;
+    --accent-soft: rgba(13, 110, 110, 0.1);
+    --accent-ink: #f4fffe;
+    --warm: #ff8c42;
+    --warm-soft: rgba(255, 140, 66, 0.12);
+    --warm-ink: #fff8f3;
+    --pink: #ff9a9e;
+    --good: #2f6b3a;
+    --good-bg: rgba(47, 107, 58, 0.12);
+    --info: #2a4f8f;
+    --info-bg: rgba(42, 79, 143, 0.1);
+    --pending: #6b7280;
+    --pending-bg: rgba(107, 114, 128, 0.12);
+    --wip: #b45309;
+    --wip-bg: rgba(180, 83, 9, 0.12);
+    --shadow-sm: 0 1px 2px rgba(18, 21, 26, 0.05);
+    --shadow-md: 0 8px 24px -12px rgba(18, 21, 26, 0.18);
+    --shadow-lg: 0 20px 50px -24px rgba(18, 21, 26, 0.28);
+    --radius-s: 8px;
+    --radius-m: 14px;
+    --radius-l: 20px;
+    --font: "Instrument Sans", system-ui, -apple-system, sans-serif;
+    --display: "Space Grotesk", "Instrument Sans", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+    --max: 72rem;
+    --nav-h: 4rem;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0c0f14;
+      --bg-elevated: #12161d;
+      --surface: #171c24;
+      --surface-2: #1e2530;
+      --text: #e8ecf1;
+      --text-muted: #93a0b0;
+      --line: rgba(232, 236, 241, 0.09);
+      --line-strong: rgba(232, 236, 241, 0.14);
+      --accent: #3dbdb5;
+      --accent-hover: #5dcec7;
+      --accent-soft: rgba(61, 189, 181, 0.12);
+      --accent-ink: #061413;
+      --warm: #e8955c;
+      --warm-soft: rgba(232, 149, 92, 0.14);
+      --warm-ink: #1a1008;
+      --pink: #f0a0a4;
+      --good: #6dba7a;
+      --good-bg: rgba(109, 186, 122, 0.14);
+      --info: #7aa2e8;
+      --info-bg: rgba(122, 162, 232, 0.12);
+      --pending: #9aa3b2;
+      --pending-bg: rgba(154, 163, 178, 0.12);
+      --wip: #fbbf24;
+      --wip-bg: rgba(251, 191, 36, 0.12);
+      --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+      --shadow-md: 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+      --shadow-lg: 0 20px 50px -20px rgba(0, 0, 0, 0.65);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --bg: #0c0f14;
+    --bg-elevated: #12161d;
+    --surface: #171c24;
+    --surface-2: #1e2530;
+    --text: #e8ecf1;
+    --text-muted: #93a0b0;
+    --line: rgba(232, 236, 241, 0.09);
+    --line-strong: rgba(232, 236, 241, 0.14);
+    --accent: #3dbdb5;
+    --accent-hover: #5dcec7;
+    --accent-soft: rgba(61, 189, 181, 0.12);
+    --accent-ink: #061413;
+    --warm: #e8955c;
+    --warm-soft: rgba(232, 149, 92, 0.14);
+    --warm-ink: #1a1008;
+    --pink: #f0a0a4;
+    --good: #6dba7a;
+    --good-bg: rgba(109, 186, 122, 0.14);
+    --info: #7aa2e8;
+    --info-bg: rgba(122, 162, 232, 0.12);
+    --pending: #9aa3b2;
+    --pending-bg: rgba(154, 163, 178, 0.12);
+    --wip: #fbbf24;
+    --wip-bg: rgba(251, 191, 36, 0.12);
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-md: 0 8px 24px -12px rgba(0, 0, 0, 0.55);
+    --shadow-lg: 0 20px 50px -20px rgba(0, 0, 0, 0.65);
+  }
+
+  :root[data-theme="light"] {
+    --bg: #fffcf9;
+    --bg-elevated: #ffffff;
+    --surface: #f3efe8;
+    --surface-2: #e8e2d8;
+    --text: #1e293b;
+    --text-muted: #64748b;
+    --line: rgba(18, 21, 26, 0.08);
+    --line-strong: rgba(18, 21, 26, 0.14);
+    --accent: #0d6e6e;
+    --accent-hover: #0a5757;
+    --accent-soft: rgba(13, 110, 110, 0.1);
+    --accent-ink: #f4fffe;
+    --warm: #ff8c42;
+    --warm-soft: rgba(255, 140, 66, 0.12);
+    --warm-ink: #fff8f3;
+    --pink: #ff9a9e;
+    --good: #2f6b3a;
+    --good-bg: rgba(47, 107, 58, 0.12);
+    --info: #2a4f8f;
+    --info-bg: rgba(42, 79, 143, 0.1);
+    --pending: #6b7280;
+    --pending-bg: rgba(107, 114, 128, 0.12);
+    --wip: #b45309;
+    --wip-bg: rgba(180, 83, 9, 0.12);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+  html { scroll-behavior: smooth; color-scheme: light dark; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font);
+    line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Ambient background — blend of both examples */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background:
+      radial-gradient(ellipse 70% 50% at 8% -8%, color-mix(in srgb, var(--warm) 16%, transparent), transparent 55%),
+      radial-gradient(ellipse 55% 40% at 95% 8%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 50%),
+      radial-gradient(ellipse 40% 30% at 50% 100%, color-mix(in srgb, var(--pink) 8%, transparent), transparent 50%);
+  }
+  .bg-grid {
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 0;
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--text) 4%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--text) 4%, transparent) 1px, transparent 1px);
+    background-size: 40px 40px;
+    mask-image: radial-gradient(ellipse 80% 70% at 50% 20%, black, transparent 75%);
+    -webkit-mask-image: radial-gradient(ellipse 80% 70% at 50% 20%, black, transparent 75%);
+    opacity: 0.7;
+  }
+
+  h1, h2, h3, h4 {
+    margin: 0;
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+    font-family: var(--display);
+  }
+  p { margin: 0; }
+  a { color: inherit; }
+  code, .mono { font-family: var(--mono); font-size: 0.9em; }
+  ::selection { background: var(--warm); color: var(--warm-ink); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 3px; }
+
+  .wrap {
+    width: min(100% - 2.5rem, var(--max));
+    margin-inline: auto;
+    position: relative;
+    z-index: 1;
+  }
+  @media (max-width: 640px) {
+    .wrap { width: min(100% - 1.5rem, var(--max)); }
+  }
+
+  .text-glow {
+    background: linear-gradient(135deg, var(--warm) 0%, var(--pink) 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+  }
+
+  @keyframes fadeInUp {
+    from { opacity: 0; transform: translateY(16px); }
+    to { opacity: 1; transform: translateY(0); }
+  }
+  .fade-up {
+    opacity: 0;
+    animation: fadeInUp 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .fade-up { opacity: 1; animation: none; }
+  }
+
+  /* —— Topbar —— */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 50;
+    height: var(--nav-h);
+    border-bottom: 1px solid var(--line);
+    background: color-mix(in srgb, var(--bg) 78%, transparent);
+    backdrop-filter: blur(14px) saturate(1.2);
+    -webkit-backdrop-filter: blur(14px) saturate(1.2);
+  }
+  .topbar-inner {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    gap: 1.25rem;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.55rem;
+    text-decoration: none;
+    font-family: var(--display);
+    font-weight: 700;
+    font-size: 1.05rem;
+    letter-spacing: -0.02em;
+  }
+  .brand-mark {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 10px;
+    background: linear-gradient(135deg, var(--warm), var(--pink));
+    display: grid;
+    place-items: center;
+    color: #fff;
+    box-shadow: 2px 2px 0 color-mix(in srgb, var(--warm) 35%, transparent);
+    font-size: 0.95rem;
+  }
+  .topnav {
+    display: flex;
+    gap: 0.15rem;
+    margin-left: 0.5rem;
+  }
+  .topnav a {
+    text-decoration: none;
+    color: var(--text-muted);
+    font-size: 0.875rem;
+    font-weight: 500;
+    padding: 0.4rem 0.7rem;
+    border-radius: var(--radius-s);
+    transition: color 0.15s, background 0.15s;
+  }
+  .topnav a:hover { color: var(--text); background: var(--surface); }
+  .topbar-actions {
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+  .lang-switch {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.2rem;
+    gap: 0.15rem;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: var(--surface);
+  }
+  .lang-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+    font-family: var(--mono);
+    font-size: 0.7rem;
+    font-weight: 700;
+    padding: 0.35rem 0.55rem;
+    border-radius: 999px;
+    transition: color 0.15s, background 0.15s, box-shadow 0.15s;
+  }
+  .lang-switch button[aria-pressed="true"] {
+    background: var(--bg-elevated);
+    color: var(--warm);
+    box-shadow: var(--shadow-sm);
+  }
+  .lang-switch button:hover { color: var(--text); }
+  .theme-toggle {
+    width: 2.25rem;
+    height: 2.25rem;
+    display: grid;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-s);
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    cursor: pointer;
+    transition: color 0.15s, border-color 0.15s, background 0.15s;
+  }
+  .theme-toggle:hover {
+    color: var(--text);
+    border-color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .theme-toggle svg { width: 1.05rem; height: 1.05rem; }
+  .btn-github {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    text-decoration: none;
+    background: var(--bg-elevated);
+    border: 1px solid var(--line-strong);
+    color: var(--text);
+    padding: 0.45rem 0.8rem;
+    font-size: 0.82rem;
+    font-weight: 600;
+    border-radius: var(--radius-s);
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
+  }
+  .btn-github:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+    background: var(--accent-soft);
+  }
+  .btn-github svg { flex-shrink: 0; }
+  @media (max-width: 720px) {
+    .topnav { display: none; }
+    .btn-github span { display: none; }
+    .btn-github { padding: 0.45rem 0.55rem; }
+  }
+
+  /* —— Hero —— */
+  .hero {
+    padding: clamp(2.75rem, 7vw, 5rem) 0 clamp(2rem, 4vw, 3rem);
+  }
+  .hero-grid {
+    display: grid;
+    grid-template-columns: 1.15fr 0.9fr;
+    gap: clamp(1.5rem, 4vw, 3rem);
+    align-items: center;
+  }
+  @media (max-width: 920px) {
+    .hero-grid { grid-template-columns: 1fr; }
+  }
+  .eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--warm);
+    margin-bottom: 1rem;
+    padding: 0.35rem 0.75rem;
+    border-radius: 999px;
+    background: var(--warm-soft);
+    border: 1px solid color-mix(in srgb, var(--warm) 28%, transparent);
+  }
+  .eyebrow::before {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+    background: var(--warm);
+    box-shadow: 0 0 0 3px var(--warm-soft);
+  }
+  .hero h1 {
+    font-size: clamp(2.2rem, 5vw, 3.4rem);
+    line-height: 1.08;
+    font-weight: 800;
+    max-width: 14ch;
+  }
+  .hero .lead {
+    margin-top: 1.15rem;
+    font-size: 1.08rem;
+    color: var(--text-muted);
+    max-width: 38rem;
+    line-height: 1.65;
+    font-weight: 500;
+  }
+  .hero-note {
+    margin-top: 1.15rem;
+    display: inline-flex;
+    align-items: flex-start;
+    gap: 0.65rem;
+    padding: 0.75rem 0.95rem;
+    border-radius: var(--radius-m);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--line));
+    background: var(--accent-soft);
+    max-width: 36rem;
+  }
+  .hero-note strong {
+    display: block;
+    font-size: 0.82rem;
+    font-weight: 650;
+    color: var(--text);
+    margin-bottom: 0.15rem;
+  }
+  .hero-note span {
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    line-height: 1.45;
+  }
+  .hero-note .badge {
+    flex-shrink: 0;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--accent);
+    background: var(--bg-elevated);
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+    border-radius: 999px;
+    padding: 0.28rem 0.55rem;
+    margin-top: 0.1rem;
+  }
+  .hero-ctas {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.7rem;
+    margin-top: 1.6rem;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.45rem;
+    font-family: var(--font);
+    font-size: 0.9rem;
+    font-weight: 600;
+    padding: 0.72rem 1.2rem;
+    border-radius: var(--radius-s);
+    text-decoration: none;
+    border: 1px solid transparent;
+    cursor: pointer;
+    transition: transform 0.15s, box-shadow 0.15s, background 0.15s, border-color 0.15s, color 0.15s;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--warm), color-mix(in srgb, var(--pink) 70%, var(--warm)));
+    color: #fff;
+    box-shadow: var(--shadow-sm);
+  }
+  .btn-primary:hover {
+    transform: translateY(-1px);
+    box-shadow: var(--shadow-md);
+  }
+  .btn-secondary {
+    background: var(--bg-elevated);
+    border-color: var(--line-strong);
+    color: var(--text);
+  }
+  .btn-secondary:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+  }
+  .btn-ghost {
+    background: transparent;
+    border-color: var(--line);
+    color: var(--text-muted);
+  }
+  .btn-ghost:hover { color: var(--text); border-color: var(--line-strong); }
+  .btn-sm { padding: 0.4rem 0.75rem; font-size: 0.78rem; }
+
+  /* Terminal */
+  .terminal-stage {
+    perspective: 900px;
+    padding: 0.5rem 0.35rem;
+  }
+  .terminal {
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    box-shadow: var(--shadow-lg);
+    transform-origin: 50% 90%;
+    animation: termSway 2.4s ease-in-out infinite;
+    will-change: transform;
+  }
+  @keyframes termSway {
+    0%, 100% { transform: rotate(-1.25deg) translateX(-8px); }
+    20% { transform: rotate(0.85deg) translateX(5px); }
+    50% { transform: rotate(1.25deg) translateX(8px); }
+    70% { transform: rotate(-0.7deg) translateX(-4px); }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .terminal { animation: none; }
+  }
+  .terminal:hover {
+    animation-duration: 1.35s;
+  }
+  .terminal-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.7rem 1rem;
+    border-bottom: 1px solid var(--line);
+    background: var(--surface);
+  }
+  .terminal-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--line-strong);
+  }
+  .terminal-dot:nth-child(1) { background: #ff5f57; }
+  .terminal-dot:nth-child(2) { background: #febc2e; }
+  .terminal-dot:nth-child(3) { background: #28c840; }
+  .terminal-title {
+    margin-left: 0.45rem;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+  }
+  .terminal-body {
+    font-family: var(--mono);
+    font-size: 0.8rem;
+    line-height: 1.75;
+    padding: 1.15rem 1.2rem 1.35rem;
+    min-height: 11.5rem;
+  }
+  .t-prompt { color: var(--text-muted); }
+  .t-cmd { color: var(--accent); font-weight: 600; }
+  .t-dim { color: var(--text-muted); }
+  .t-ok { color: var(--good); }
+  .t-warm { color: var(--warm); }
+  .t-line { opacity: 0; animation: tReveal 0.01s linear forwards; }
+  @keyframes tReveal { to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) {
+    .t-line { opacity: 1; animation: none; }
+  }
+
+  /* —— Stats —— */
+  .stats {
+    border-block: 1px solid var(--line);
+    background: color-mix(in srgb, var(--surface) 70%, var(--bg));
+    position: relative;
+    z-index: 1;
+  }
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  @media (max-width: 760px) {
+    .stats-row { grid-template-columns: 1fr 1fr; }
+  }
+  .stat {
+    padding: 1.35rem 1.1rem;
+    border-right: 1px solid var(--line);
+  }
+  .stat:last-child { border-right: none; }
+  @media (max-width: 760px) {
+    .stat:nth-child(2) { border-right: none; }
+    .stat:nth-child(1), .stat:nth-child(2) { border-bottom: 1px solid var(--line); }
+  }
+  .stat-num {
+    font-size: clamp(1.7rem, 3vw, 2.15rem);
+    font-weight: 800;
+    font-family: var(--display);
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.03em;
+    line-height: 1.1;
+  }
+  .stat-label {
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
+    color: var(--text-muted);
+  }
+
+  /* —— Sections —— */
+  section { padding: clamp(3rem, 6vw, 4.5rem) 0; position: relative; z-index: 1; }
+  .sec-head {
+    max-width: 40rem;
+    margin-bottom: 1.5rem;
+  }
+  .sec-head h2 {
+    font-size: clamp(1.55rem, 2.8vw, 2.05rem);
+    font-weight: 700;
+  }
+  .sec-head p {
+    margin-top: 0.65rem;
+    color: var(--text-muted);
+    font-size: 0.98rem;
+  }
+  .arch-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(19rem, 1fr));
+  }
+  .arch-card {
+    margin: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-elevated);
+    border: 2px solid var(--line);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.2s ease, transform 0.2s ease;
+  }
+  .arch-card:hover {
+    border-color: var(--accent);
+    transform: translateY(-2px);
+  }
+  .arch-card.wide { grid-column: 1 / -1; }
+  /* sơ đồ xuất ra ở theme sáng — giữ nền giấy trắng ở cả 2 theme cho dễ đọc */
+  .arch-paper {
+    display: block;
+    background: #ffffff;
+    padding: 1rem;
+    max-height: 34rem;
+    overflow: auto;
+    text-decoration: none;
+  }
+  .arch-paper img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+  .arch-card figcaption {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    flex-wrap: wrap;
+    padding: 0.8rem 1rem;
+    border-top: 2px solid var(--line);
+    font-size: 0.9rem;
+    color: var(--text-muted);
+  }
+  .arch-card figcaption b {
+    color: var(--text);
+    font-weight: 600;
+  }
+  .arch-note {
+    margin-top: 1.1rem;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+  }
+  .arch-note code {
+    font-family: var(--mono);
+    font-size: 0.85em;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 6px;
+    padding: 0.1rem 0.35rem;
+  }
+  .filter-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-bottom: 1.35rem;
+  }
+  .search-box {
+    position: relative;
+    flex: 1 1 14rem;
+    min-width: 12rem;
+    max-width: 24rem;
+  }
+  .search-box svg {
+    position: absolute;
+    left: 0.85rem;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 1.1rem;
+    height: 1.1rem;
+    color: var(--warm);
+    pointer-events: none;
+  }
+  .search-box input {
+    width: 100%;
+    font-family: var(--font);
+    font-size: 0.92rem;
+    font-weight: 500;
+    color: var(--text);
+    background: var(--bg-elevated);
+    border: 2px solid color-mix(in srgb, var(--warm) 22%, var(--line));
+    border-radius: 999px;
+    padding: 0.65rem 1rem 0.65rem 2.5rem;
+    outline: none;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.15s, box-shadow 0.15s;
+  }
+  .search-box input::placeholder { color: var(--text-muted); }
+  .search-box input:focus {
+    border-color: var(--warm);
+    box-shadow: 0 0 0 4px var(--warm-soft);
+  }
+  .tabs {
+    display: inline-flex;
+    padding: 0.25rem;
+    gap: 0.2rem;
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    flex-wrap: wrap;
+  }
+  .tab {
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    font-family: var(--font);
+    font-size: 0.82rem;
+    font-weight: 600;
+    padding: 0.45rem 0.9rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .tab[aria-selected="true"] {
+    background: var(--bg-elevated);
+    color: var(--text);
+    box-shadow: var(--shadow-sm);
+  }
+  .tab:hover { color: var(--text); }
+  .result-count {
+    margin-left: auto;
+    font-size: 0.8rem;
+    font-weight: 700;
+    color: var(--warm);
+    background: var(--warm-soft);
+    border: 1px solid color-mix(in srgb, var(--warm) 25%, transparent);
+    border-radius: 999px;
+    padding: 0.35rem 0.75rem;
+    font-family: var(--mono);
+  }
+
+  /* —— Project cards —— */
+  /* auto-fill thay cho 3 cột cứng: màn rộng tự xếp 4–5 thẻ một hàng nên mỗi
+     thẻ nhỏ lại, màn hẹp vẫn tự rớt xuống 2 rồi 1 cột. */
+  .project-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 0.85rem;
+  }
+  @media (max-width: 640px) {
+    .project-grid { grid-template-columns: 1fr; }
+  }
+  .project-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-elevated);
+    border: 2px solid var(--line);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+                transform 0.25s cubic-bezier(0.16, 1, 0.3, 1),
+                box-shadow 0.25s cubic-bezier(0.16, 1, 0.3, 1);
+    text-decoration: none;
+    scroll-margin-top: calc(var(--nav-h) + 1rem);
+    min-height: 100%;
+  }
+  .project-card:hover {
+    border-color: color-mix(in srgb, var(--warm) 45%, var(--line));
+    transform: translateY(-4px);
+    box-shadow: 0 20px 25px -5px color-mix(in srgb, var(--warm) 12%, transparent),
+                0 10px 10px -5px color-mix(in srgb, var(--warm) 6%, transparent);
+  }
+  .project-card.is-disabled {
+    cursor: default;
+    opacity: 0.85;
+  }
+  .project-card.is-disabled:hover {
+    transform: none;
+    border-color: var(--line);
+    box-shadow: var(--shadow-sm);
+  }
+  .project-card[hidden] { display: none; }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding: 0.65rem 0.85rem;
+    background: var(--surface);
+    border-bottom: 1px solid var(--line);
+  }
+  .card-top .day {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--text-muted);
+  }
+  .card-top .day b {
+    color: var(--warm);
+    font-weight: 700;
+  }
+  .card-body {
+    padding: 0.85rem 0.9rem 0.95rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.55rem;
+    flex: 1;
+  }
+  .card-body h3 {
+    font-size: 0.98rem;
+    font-weight: 700;
+    line-height: 1.28;
+    transition: color 0.15s;
+  }
+  .project-card:not(.is-disabled):hover .card-body h3 {
+    color: var(--warm);
+  }
+  .card-body p {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+    flex: 1;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+  }
+  .chip {
+    font-family: var(--mono);
+    font-size: 0.63rem;
+    font-weight: 500;
+    padding: 0.18rem 0.42rem;
+    border-radius: var(--radius-s);
+    background: var(--surface);
+    border: 1px solid var(--line);
+    color: var(--text);
+  }
+  .chip.accent {
+    background: var(--accent-soft);
+    border-color: color-mix(in srgb, var(--accent) 28%, transparent);
+    color: var(--accent);
+  }
+  .card-meta {
+    margin-top: auto;
+    padding-top: 0.6rem;
+    border-top: 1px dashed var(--line);
+    font-size: 0.72rem;
+    color: var(--text-muted);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+  }
+  .card-meta .path {
+    font-family: var(--mono);
+    font-size: 0.65rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .card-meta .arrow {
+    color: var(--warm);
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+
+  .status-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+    padding: 0.22rem 0.55rem;
+    border-radius: 999px;
+  }
+  .status-pill .dot {
+    width: 0.35rem;
+    height: 0.35rem;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .status-pill.done { background: var(--good-bg); color: var(--good); }
+  .status-pill.wip { background: var(--wip-bg); color: var(--wip); }
+  .status-pill.pending { background: var(--pending-bg); color: var(--pending); }
+  .status-pill.gift {
+    background: color-mix(in srgb, var(--pink) 18%, transparent);
+    color: var(--warm);
+  }
+
+  .projects-empty {
+    display: none;
+    text-align: center;
+    padding: 2.75rem 1.25rem;
+    border: 2px dashed var(--line-strong);
+    border-radius: var(--radius-l);
+    background: color-mix(in srgb, var(--surface) 40%, transparent);
+    color: var(--text-muted);
+  }
+  .projects-empty[data-visible="true"] { display: block; }
+  .projects-empty .icon { font-size: 2.5rem; display: block; margin-bottom: 0.75rem; }
+  .projects-empty strong { color: var(--text); display: block; font-size: 1.1rem; margin-bottom: 0.35rem; }
+
+  /* —— Rules —— */
+  .rules-grid {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 1rem;
+  }
+  @media (max-width: 820px) {
+    .rules-grid { grid-template-columns: 1fr; }
+  }
+  .rule {
+    padding: 1.35rem 1.25rem;
+    border-radius: var(--radius-m);
+    border: 1px solid var(--line);
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.2s, transform 0.2s;
+  }
+  .rule:hover {
+    border-color: color-mix(in srgb, var(--accent) 35%, var(--line));
+    transform: translateY(-2px);
+  }
+  .rule .num {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--accent);
+    margin-bottom: 0.65rem;
+  }
+  .rule h3 {
+    font-size: 1rem;
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+    line-height: 1.3;
+  }
+  .rule p {
+    font-size: 0.87rem;
+    color: var(--text-muted);
+    line-height: 1.6;
+  }
+
+  /* —— Structure strip —— */
+  .tree-panel {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    background: var(--bg-elevated);
+    box-shadow: var(--shadow-md);
+    display: grid;
+    grid-template-columns: 1fr 1.05fr;
+  }
+  @media (max-width: 800px) {
+    .tree-panel { grid-template-columns: 1fr; }
+  }
+  .tree-copy {
+    padding: clamp(1.5rem, 3vw, 2.4rem);
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.85rem;
+  }
+  .tree-copy h2 { font-size: clamp(1.35rem, 2.5vw, 1.65rem); }
+  .tree-copy p {
+    color: var(--text-muted);
+    font-size: 0.94rem;
+    line-height: 1.6;
+  }
+  .tree-code {
+    font-family: var(--mono);
+    font-size: 0.78rem;
+    line-height: 1.85;
+    background: var(--surface);
+    padding: clamp(1.5rem, 3vw, 2.2rem);
+    border-left: 1px solid var(--line);
+    overflow-x: auto;
+  }
+  @media (max-width: 800px) {
+    .tree-code { border-left: none; border-top: 1px solid var(--line); }
+  }
+  .tree-code .d { color: var(--accent); font-weight: 500; }
+  .tree-code .f { color: var(--text-muted); }
+  .tree-code .c { color: var(--text-muted); opacity: 0.75; }
+
+  /* —— Footer —— */
+  footer {
+    border-top: 1px solid var(--line);
+    padding: 2rem 0 2.5rem;
+    font-size: 0.82rem;
+    color: var(--text-muted);
+    position: relative;
+    z-index: 1;
+    margin-top: auto;
+    background: color-mix(in srgb, var(--bg-elevated) 80%, transparent);
+  }
+  .foot-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 1rem;
+  }
+  .foot-brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--display);
+    font-weight: 700;
+    color: var(--text);
+  }
+  .foot-brand .mark {
+    width: 1.5rem;
+    height: 1.5rem;
+    border-radius: 7px;
+    background: linear-gradient(135deg, var(--warm), var(--pink));
+    display: grid;
+    place-items: center;
+    color: #fff;
+    font-size: 0.75rem;
+  }
+  .foot-links { display: flex; gap: 1.15rem; flex-wrap: wrap; }
+  .foot-links a {
+    text-decoration: none;
+    color: var(--text-muted);
+    transition: color 0.15s;
+  }
+  .foot-links a:hover { color: var(--accent); }
+
+  /* —— Demo videos —— */
+  .demo-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(255px, 1fr));
+    gap: 0.85rem;
+  }
+  @media (max-width: 640px) {
+    .demo-grid { grid-template-columns: 1fr; }
+  }
+  .demo-card {
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-elevated);
+    border: 2px solid var(--line);
+    border-radius: var(--radius-l);
+    overflow: hidden;
+    text-decoration: none;
+    box-shadow: var(--shadow-sm);
+    transition: border-color 0.22s, transform 0.22s, box-shadow 0.22s;
+  }
+  .demo-card:hover {
+    border-color: color-mix(in srgb, var(--warm) 45%, var(--line));
+    transform: translateY(-3px);
+    box-shadow: var(--shadow-md);
+  }
+  .demo-thumb {
+    position: relative;
+    aspect-ratio: 9 / 10;
+    max-height: 190px;
+    background:
+      radial-gradient(ellipse 80% 60% at 30% 20%, color-mix(in srgb, var(--warm) 35%, transparent), transparent 55%),
+      radial-gradient(ellipse 70% 50% at 80% 80%, color-mix(in srgb, var(--accent) 28%, transparent), transparent 50%),
+      linear-gradient(160deg, var(--surface) 0%, var(--bg-elevated) 100%);
+    display: grid;
+    place-items: center;
+  }
+  .demo-thumb .play {
+    width: 2.6rem;
+    height: 2.6rem;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--warm) 92%, #fff);
+    color: #fff;
+    display: grid;
+    place-items: center;
+    box-shadow: 0 8px 24px color-mix(in srgb, var(--warm) 40%, transparent);
+    transition: transform 0.2s;
+  }
+  .demo-card:hover .play { transform: scale(1.08); }
+  .demo-thumb .play svg { width: 1.25rem; height: 1.25rem; margin-left: 2px; }
+  .demo-thumb .badge-tt {
+    position: absolute;
+    top: 0.75rem;
+    left: 0.75rem;
+    font-family: var(--mono);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    padding: 0.28rem 0.55rem;
+    border-radius: 999px;
+    background: rgba(0,0,0,0.45);
+    color: #fff;
+    backdrop-filter: blur(6px);
+  }
+  .demo-body {
+    padding: 0.85rem 0.9rem 0.95rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    flex: 1;
+  }
+  .demo-body .day-tag {
+    font-family: var(--mono);
+    font-size: 0.66rem;
+    font-weight: 600;
+    color: var(--warm);
+  }
+  .demo-body h3 {
+    font-size: 0.98rem;
+    font-weight: 700;
+    line-height: 1.28;
+  }
+  .demo-body p {
+    font-size: 0.8rem;
+    color: var(--text-muted);
+    line-height: 1.5;
+    flex: 1;
+  }
+  .demo-body .cta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-top: 0.3rem;
+    padding-top: 0.6rem;
+    border-top: 1px dashed var(--line);
+    font-size: 0.76rem;
+    font-weight: 600;
+    color: var(--warm);
+  }
+  .demo-body .cta-row span.muted {
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    font-weight: 500;
+    color: var(--text-muted);
+  }
+
+  /* ── Case-study additions ─────────────────────────── */
+
+  /* Layer pills — reuse token palette, one class per architecture layer */
+  .status-pill.serving { color: var(--good); background: var(--good-bg); }
+  .status-pill.serving .dot { background: var(--good); }
+  .status-pill.app { color: var(--info); background: var(--info-bg); }
+  .status-pill.app .dot { background: var(--info); }
+  .status-pill.ops { color: var(--wip); background: var(--wip-bg); }
+  .status-pill.ops .dot { background: var(--wip); }
+  .status-pill.infra { color: var(--pending); background: var(--pending-bg); }
+  .status-pill.infra .dot { background: var(--pending); }
+
+  /* Architecture — flow columns under the diagram */
+  .flow-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    gap: 1rem;
+    margin-top: 1.5rem;
+  }
+  .flow {
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+    padding: 1.25rem;
+    box-shadow: var(--shadow-sm);
+  }
+  .flow h3 {
+    margin: 0.5rem 0 0.35rem;
+    font-family: var(--display);
+    font-size: 1.05rem;
+    letter-spacing: -0.01em;
+  }
+  .flow p { margin: 0; color: var(--text-muted); font-size: 0.92rem; }
+  .flow .line-key {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-family: var(--mono);
+    font-size: 0.72rem;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted);
+  }
+  .flow .line-key::before {
+    content: "";
+    width: 1.75rem;
+    height: 0;
+    border-top: 2px solid var(--accent);
+  }
+  .flow.dashed .line-key::before { border-top-style: dashed; border-color: var(--warm); }
+  .flow ol {
+    margin: 0.75rem 0 0;
+    padding-left: 1.1rem;
+    color: var(--text-muted);
+    font-size: 0.88rem;
+    line-height: 1.75;
+  }
+  .flow ol code { color: var(--text); }
+
+  /* Metrics */
+  .metric-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
+    gap: 1rem;
+  }
+  .metric {
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-m);
+    padding: 1.15rem 1.25rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+    transition: border-color 0.2s ease, transform 0.2s ease, box-shadow 0.2s ease;
+  }
+  .metric:hover {
+    border-color: var(--line-strong);
+    transform: translateY(-2px);
+    box-shadow: var(--shadow-md);
+  }
+  .metric .name {
+    font-family: var(--mono);
+    font-size: 0.86rem;
+    font-weight: 600;
+    color: var(--accent);
+    word-break: break-word;
+  }
+  .metric p { margin: 0; font-size: 0.9rem; color: var(--text-muted); }
+  .metric .watch {
+    margin-top: auto;
+    padding-top: 0.6rem;
+    border-top: 1px dashed var(--line);
+    font-family: var(--mono);
+    font-size: 0.76rem;
+    color: var(--text-muted);
+  }
+  .metric .watch b { color: var(--warm); font-weight: 600; }
+
+  /* Checklist */
+  .check-panel {
+    background: var(--bg-elevated);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-l);
+    padding: clamp(1.25rem, 3vw, 2rem);
+    box-shadow: var(--shadow-sm);
+  }
+  .check-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.15rem; }
+  .check-list li {
+    display: grid;
+    grid-template-columns: 1.6rem 1fr;
+    align-items: start;
+    gap: 0.65rem;
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.94rem;
+    line-height: 1.6;
+  }
+  .check-list li:last-child { border-bottom: 0; }
+  .check-list li::before {
+    content: "✓";
+    display: grid;
+    place-items: center;
+    width: 1.6rem;
+    height: 1.6rem;
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 700;
+  }
+  .check-list li code {
+    background: var(--surface);
+    padding: 0.05rem 0.35rem;
+    border-radius: 5px;
+  }
+
+  /* Scope / limits callout */
+  .scope {
+    margin-top: 1.5rem;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+    gap: 0.85rem;
+  }
+  .scope div {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-left: 3px solid var(--warm);
+    border-radius: var(--radius-s);
+    padding: 0.85rem 1rem;
+    font-size: 0.88rem;
+    color: var(--text-muted);
+  }
+  .scope b { color: var(--text); display: block; margin-bottom: 0.15rem; font-size: 0.92rem; }
+
+  /* Docs CTA row under the fold */
+  .doc-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-top: 1.25rem;
+  }
+</style>
+</head>
+<body>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <a href="./" class="brand">
+        <span class="brand-mark" aria-hidden="true">🧠</span>
+        <span data-i18n="brand_short">LLM nội bộ</span>
+      </a>
+      <nav class="topnav" aria-label="Primary">
+        <a href="#architecture" data-i18n="nav_arch">Kiến trúc</a>
+        <a href="#stack" data-i18n="nav_stack">Stack</a>
+        <a href="#metrics" data-i18n="nav_metrics">Metrics</a>
+        <a href="#lessons" data-i18n="nav_lessons">Bài học</a>
+        <a href="#checklist" data-i18n="nav_checklist">Checklist</a>
+      </nav>
+      <div class="topbar-actions">
+        <div class="lang-switch" role="group" aria-label="Language">
+          <button type="button" id="langVi" data-lang="vi" aria-pressed="true">VI</button>
+          <button type="button" id="langEn" data-lang="en" aria-pressed="false">EN</button>
+        </div>
+        <a class="btn-github" id="ghTop" href="#" target="_blank" rel="noopener noreferrer" aria-label="GitHub repository">
+          <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.531 1.032 1.531 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0 1 12 6.844a9.59 9.59 0 0 1 2.504.337c1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0 0 22 12.017C22 6.484 17.522 2 12 2z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <button class="theme-toggle" id="themeToggle" aria-label="Toggle color theme" type="button">
+          <svg id="themeIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <div class="wrap">
+      <section class="hero">
+        <div class="hero-grid">
+          <div class="fade-up" style="animation-delay: 0.05s;">
+            <div class="eyebrow" data-i18n="eyebrow">Case study · MLOps</div>
+            <h1 data-i18n-html="hero_title">Chạy LLM nội bộ. <span class="text-glow">Vận hành được.</span></h1>
+            <p class="lead" data-i18n="hero_lead">
+              Một cụm inference LLM tự vận hành trên node GPU của chính bạn: vLLM phục vụ model, LiteLLM làm gateway, Portainer CE làm control plane, Netdata làm lớp giám sát — gói gọn trong ba stack Docker.
+            </p>
+            <div class="hero-note" role="note">
+              <span class="badge" data-i18n="note_badge">Điểm mấu chốt</span>
+              <div>
+                <strong data-i18n="note_title">Chạy được model mất mười phút</strong>
+                <span data-i18n-html="note_body">Phần còn lại mới khó: cấu hình version hoá trong Git, healthcheck phản ánh đúng trạng thái thật, và metrics ứng dụng nằm cùng chỗ với metrics hạ tầng.</span>
+              </div>
+            </div>
+            <div class="hero-ctas">
+              <a href="01-huong-dan-vllm-portainer-netdata.md" class="btn btn-primary" data-i18n="cta_guide">Đọc hướng dẫn</a>
+              <a href="#architecture" class="btn btn-secondary" data-i18n="cta_arch">Xem kiến trúc</a>
+              <a href="diagrams/architecture-llm-noi-bo.drawio" class="btn btn-ghost" data-i18n="cta_drawio">Tải sơ đồ .drawio</a>
+            </div>
+          </div>
+
+          <div class="terminal-stage fade-up" style="animation-delay: 0.15s;">
+            <div class="terminal" aria-label="Cluster terminal" id="terminalPanel">
+              <div class="terminal-bar">
+                <span class="terminal-dot"></span>
+                <span class="terminal-dot"></span>
+                <span class="terminal-dot"></span>
+                <span class="terminal-title" id="termTitle">gpu-node-01 · docker ps</span>
+              </div>
+              <div class="terminal-body" id="termBody"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="stats">
+      <div class="wrap">
+        <div class="stats-row">
+          <div class="stat">
+            <div class="stat-num">3</div>
+            <div class="stat-label" data-i18n="stat_stacks">stack Docker</div>
+          </div>
+          <div class="stat">
+            <div class="stat-num">2</div>
+            <div class="stat-label" data-i18n="stat_models">model chạy song song</div>
+          </div>
+          <div class="stat">
+            <div class="stat-num">1s</div>
+            <div class="stat-label" data-i18n="stat_res">độ phân giải metrics</div>
+          </div>
+          <div class="stat">
+            <div class="stat-num">0</div>
+            <div class="stat-label" data-i18n="stat_dash">dashboard phải tự viết</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <section id="architecture">
+        <div class="sec-head fade-up">
+          <div class="eyebrow" style="margin-bottom: 0.75rem;" data-i18n="arch_eyebrow">Bên trong</div>
+          <h2 data-i18n="arch_title">Kiến trúc hệ thống</h2>
+          <p data-i18n="arch_desc">Sáu lớp theo luồng request, cộng một lớp vận hành cắt ngang. Bấm vào sơ đồ để mở bản đầy đủ.</p>
+        </div>
+
+        <div class="arch-grid">
+          <figure class="arch-card wide fade-up">
+            <a class="arch-paper" href="diagrams/architecture-llm-noi-bo.png" target="_blank" rel="noopener">
+              <img src="diagrams/architecture-llm-noi-bo.png" alt="Kiến trúc cụm inference LLM nội bộ" loading="lazy">
+            </a>
+            <figcaption><b data-i18n="arch_c1_t">Toàn cảnh cụm inference</b><span data-i18n="arch_c1_d">người dùng → DMZ → ứng dụng → gateway → vLLM → hạ tầng, cùng lớp vận hành bên phải</span></figcaption>
+          </figure>
+        </div>
+
+        <div class="flow-grid">
+          <article class="flow fade-up">
+            <span class="line-key" data-i18n="flow_solid_key">Nét liền</span>
+            <h3 data-i18n="flow_solid_t">Luồng request</h3>
+            <p data-i18n="flow_solid_d">Đi thẳng từ trên xuống, mỗi lớp chỉ biết lớp kế tiếp.</p>
+            <ol data-i18n-html="flow_solid_list"></ol>
+          </article>
+          <article class="flow dashed fade-up" style="animation-delay: 0.06s;">
+            <span class="line-key" data-i18n="flow_dashed_key">Nét đứt</span>
+            <h3 data-i18n="flow_dashed_t">Luồng vận hành</h3>
+            <p data-i18n="flow_dashed_d">Chạy vuông góc với luồng request, từ cột phải cắt vào lớp serving.</p>
+            <ol data-i18n-html="flow_dashed_list"></ol>
+          </article>
+          <article class="flow fade-up" style="animation-delay: 0.12s;">
+            <span class="line-key" data-i18n="flow_layer_key">Ranh giới</span>
+            <h3 data-i18n="flow_layer_t">Vì sao chia lớp</h3>
+            <p data-i18n="flow_layer_d">Ranh giới rõ cho phép thay từng phần mà không đụng phần còn lại.</p>
+            <ol data-i18n-html="flow_layer_list"></ol>
+          </article>
+        </div>
+
+        <p class="arch-note" data-i18n-html="arch_note">Sơ đồ vẽ bằng core shape của draw.io nên mở được ở mọi máy, không cần bật thêm shape library. File nguồn <code>.drawio</code> nằm trong <code>diagrams/</code>.</p>
+      </section>
+
+      <section id="stack">
+        <div class="sec-head fade-up">
+          <div class="eyebrow" style="margin-bottom: 0.75rem;" data-i18n="stack_eyebrow">Thành phần</div>
+          <h2 data-i18n="stack_title">Stack công nghệ</h2>
+          <p data-i18n="stack_desc">Chín thành phần, mỗi cái giải đúng một việc. Bấm thẻ để mở tài liệu chính thức.</p>
+        </div>
+
+        <div class="filter-row fade-up" style="animation-delay: 0.08s;">
+          <div class="search-box">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+            </svg>
+            <input type="search" id="stackSearch" data-i18n-placeholder="search_ph" placeholder="Tìm thành phần, vai trò, keyword…" aria-label="Search stack" autocomplete="off">
+          </div>
+          <div class="tabs" role="tablist" aria-label="Filter by layer">
+            <button class="tab" role="tab" aria-selected="true" data-filter="all" type="button" data-i18n="filter_all">Tất cả</button>
+            <button class="tab" role="tab" aria-selected="false" data-filter="serving" type="button" data-i18n="filter_serving">Serving</button>
+            <button class="tab" role="tab" aria-selected="false" data-filter="app" type="button" data-i18n="filter_app">Gateway &amp; ứng dụng</button>
+            <button class="tab" role="tab" aria-selected="false" data-filter="ops" type="button" data-i18n="filter_ops">Vận hành</button>
+            <button class="tab" role="tab" aria-selected="false" data-filter="infra" type="button" data-i18n="filter_infra">Hạ tầng</button>
+          </div>
+          <span class="result-count" id="resultCount">0</span>
+        </div>
+
+        <div class="projects-empty" id="stackEmpty" data-visible="false" role="status">
+          <span class="icon">🔍</span>
+          <strong data-i18n="empty_title">Không có thành phần khớp</strong>
+          <span data-i18n="empty_body">Thử keyword khác hoặc chọn Tất cả.</span>
+        </div>
+
+        <div class="project-grid" id="stackGrid"></div>
+      </section>
+
+      <section id="metrics">
+        <div class="sec-head fade-up">
+          <div class="eyebrow" style="margin-bottom: 0.75rem;" data-i18n="metrics_eyebrow">Quan sát</div>
+          <h2 data-i18n="metrics_title">Metrics đáng theo dõi</h2>
+          <p data-i18n="metrics_desc">vLLM expose metrics định dạng Prometheus tại <code>/metrics</code>; collector <code>go.d/prometheus</code> của Netdata đọc thẳng, không cần dựng thêm Prometheus.</p>
+        </div>
+        <div class="metric-grid" id="metricGrid"></div>
+      </section>
+
+      <section id="lessons">
+        <div class="sec-head fade-up">
+          <div class="eyebrow" style="margin-bottom: 0.75rem;" data-i18n="lessons_eyebrow">Học được gì</div>
+          <h2 data-i18n="lessons_title">Sáu bài học rút ra</h2>
+          <p data-i18n="lessons_desc">Những chỗ tốn thời gian nhất khi dựng thật — ghi lại để bạn không phải trả giá lần nữa.</p>
+        </div>
+        <div class="rules-grid" id="lessonGrid"></div>
+      </section>
+
+      <section id="checklist">
+        <div class="sec-head fade-up">
+          <div class="eyebrow" style="margin-bottom: 0.75rem;" data-i18n="check_eyebrow">Tự chấm điểm</div>
+          <h2 data-i18n="check_title">Checklist chuẩn MLOps</h2>
+          <p data-i18n="check_desc">Đủ mười gạch đầu dòng này thì bạn đang vận hành một hệ thống, chứ không phải trông một con server.</p>
+        </div>
+        <div class="check-panel fade-up">
+          <ul class="check-list" id="checkList"></ul>
+        </div>
+
+        <div class="sec-head fade-up" style="margin-top: 3rem;">
+          <div class="eyebrow" style="margin-bottom: 0.75rem;" data-i18n="scope_eyebrow">Nói thẳng</div>
+          <h2 data-i18n="scope_title">Ranh giới của kiến trúc này</h2>
+          <p data-i18n="scope_desc">Đủ nghiêm túc cho một đến vài node GPU. Vượt ngưỡng đó thì các giả định bắt đầu gãy.</p>
+        </div>
+        <div class="scope" id="scopeGrid"></div>
+      </section>
+
+      <section id="structure">
+        <div class="tree-panel">
+          <div class="tree-copy">
+            <div class="eyebrow" style="margin-bottom: 0;" data-i18n="struct_eyebrow">Bố cục repo</div>
+            <h2 data-i18n="struct_title">Nội dung repo</h2>
+            <p data-i18n-html="struct_body">
+              Toàn bộ case study nằm trong một repo phẳng: hướng dẫn triển khai, sơ đồ nguồn draw.io, và trang landing này.
+            </p>
+            <div class="doc-links">
+              <a href="01-huong-dan-vllm-portainer-netdata.md" class="btn btn-secondary btn-sm" data-i18n="cta_guide">Đọc hướng dẫn</a>
+              <a href="README.md" class="btn btn-ghost btn-sm">README</a>
+              <a href="diagrams/architecture-llm-noi-bo.drawio" class="btn btn-ghost btn-sm">.drawio</a>
+            </div>
+          </div>
+          <pre class="tree-code" id="treeCode" aria-label="Repository tree"></pre>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <footer>
+    <div class="wrap foot-row">
+      <div class="foot-brand">
+        <span class="mark" aria-hidden="true">🧠</span>
+        <span data-i18n="brand">Self-hosted LLM · Case study</span>
+      </div>
+      <div class="foot-links">
+        <a href="#architecture" data-i18n="nav_arch">Kiến trúc</a>
+        <a href="#checklist" data-i18n="nav_checklist">Checklist</a>
+        <a href="LICENSE" data-i18n="foot_license">CC BY-NC-SA 4.0</a>
+        <a href="https://www.tiktok.com/@techspherexai" target="_blank" rel="noopener noreferrer">TikTok</a>
+        <a id="ghFoot" href="#" target="_blank" rel="noopener noreferrer">GitHub</a>
+        <span id="footerCopy">© 2026 · Chia sẻ mở cho cộng đồng.</span>
+      </div>
+    </div>
+  </footer>
+
+<script>
+/* ── Repo ─────────────────────────────────────────────
+   Đổi đúng một dòng này sau khi tạo repo trên GitHub.
+   Change this single line after creating the repo.      */
+const REPO_URL = "https://github.com/KhaiTrang1995/llm-internal";
+const GUIDE_PATH = "01-huong-dan-vllm-portainer-netdata.md";
+
+/* ── i18n ─────────────────────────────────────────── */
+const I18N = {
+  vi: {
+    brand: "LLM nội bộ · Case study",
+    brand_short: "LLM nội bộ",
+    nav_arch: "Kiến trúc",
+    nav_stack: "Stack",
+    nav_metrics: "Metrics",
+    nav_lessons: "Bài học",
+    nav_checklist: "Checklist",
+
+    eyebrow: "Case study · MLOps",
+    hero_title: 'Chạy LLM nội bộ. <span class="text-glow">Vận hành được.</span>',
+    hero_lead: "Một cụm inference LLM tự vận hành trên node GPU của chính bạn: vLLM phục vụ model, LiteLLM làm gateway, Portainer CE làm control plane, Netdata làm lớp giám sát — gói gọn trong ba stack Docker.",
+    note_badge: "Điểm mấu chốt",
+    note_title: "Chạy được model mất mười phút",
+    note_body: "Phần còn lại mới khó: cấu hình version hoá trong Git, healthcheck phản ánh đúng trạng thái thật, và metrics ứng dụng nằm cùng chỗ với metrics hạ tầng.",
+    cta_guide: "Đọc hướng dẫn",
+    cta_arch: "Xem kiến trúc",
+    cta_drawio: "Tải sơ đồ .drawio",
+
+    stat_stacks: "stack Docker",
+    stat_models: "model chạy song song",
+    stat_res: "độ phân giải metrics",
+    stat_dash: "dashboard phải tự viết",
+
+    arch_eyebrow: "Bên trong",
+    arch_title: "Kiến trúc hệ thống",
+    arch_desc: "Sáu lớp theo luồng request, cộng một lớp vận hành cắt ngang. Bấm vào sơ đồ để mở bản đầy đủ.",
+    arch_c1_t: "Toàn cảnh cụm inference",
+    arch_c1_d: "người dùng → DMZ → ứng dụng → gateway → vLLM → hạ tầng, cùng lớp vận hành bên phải",
+    arch_note: 'Sơ đồ vẽ bằng core shape của draw.io nên mở được ở mọi máy, không cần bật thêm shape library. File nguồn <code>.drawio</code> nằm trong <code>diagrams/</code> — mở bằng draw.io Desktop, diagrams.net hoặc extension Draw.io Integration của VS Code.',
+
+    flow_solid_key: "Nét liền",
+    flow_solid_t: "Luồng request",
+    flow_solid_d: "Đi thẳng từ trên xuống, mỗi lớp chỉ biết lớp kế tiếp.",
+    flow_solid_list: `<li>Người dùng · hệ thống nghiệp vụ</li>
+      <li>Reverse proxy — TLS, rate limit, IP allowlist</li>
+      <li>Open WebUI · RAG/Agent service</li>
+      <li><code>LiteLLM Proxy :4000</code></li>
+      <li>vLLM container A/B — GPU 0/1</li>
+      <li><code>hf-cache</code> volume — model weight</li>`,
+    flow_dashed_key: "Nét đứt",
+    flow_dashed_t: "Luồng vận hành",
+    flow_dashed_d: "Chạy vuông góc với luồng request, từ cột phải cắt vào lớp serving.",
+    flow_dashed_list: `<li>Git repo → Portainer — GitOps polling / webhook</li>
+      <li>Portainer → serving — deploy, redeploy, log, exec</li>
+      <li><code>go.d/prometheus</code> → scrape <code>/metrics</code></li>
+      <li><code>nvidia_smi</code> + cgroups → GPU, VRAM, nhiệt độ</li>
+      <li>Netdata → Telegram/Slack khi vượt ngưỡng</li>`,
+    flow_layer_key: "Ranh giới",
+    flow_layer_t: "Vì sao chia lớp",
+    flow_layer_d: "Ranh giới rõ cho phép thay từng phần mà không đụng phần còn lại.",
+    flow_layer_list: `<li>Đổi model → chỉ chạm lớp serving</li>
+      <li>Đổi quota, API key → chỉ chạm gateway</li>
+      <li>Đổi ngưỡng cảnh báo → chỉ chạm <code>health.d/vllm.conf</code></li>
+      <li>Đổi chính sách TLS, IP → chỉ chạm vùng biên</li>`,
+
+    stack_eyebrow: "Thành phần",
+    stack_title: "Stack công nghệ",
+    stack_desc: "Chín thành phần, mỗi cái giải đúng một việc. Bấm thẻ để mở tài liệu chính thức.",
+    search_ph: "Tìm thành phần, vai trò, keyword…",
+    filter_all: "Tất cả",
+    filter_serving: "Serving",
+    filter_app: "Gateway & ứng dụng",
+    filter_ops: "Vận hành",
+    filter_infra: "Hạ tầng",
+    layer_serving: "serving",
+    layer_app: "gateway & app",
+    layer_ops: "vận hành",
+    layer_infra: "hạ tầng",
+    empty_title: "Không có thành phần khớp",
+    empty_body: "Thử keyword khác hoặc chọn Tất cả.",
+    result: "{n} thành phần",
+    open_docs: "Tài liệu",
+
+    metrics_eyebrow: "Quan sát",
+    metrics_title: "Metrics đáng theo dõi",
+    metrics_desc: "vLLM expose metrics định dạng Prometheus tại <code>/metrics</code>; collector <code>go.d/prometheus</code> của Netdata đọc thẳng, không cần dựng thêm Prometheus.",
+    watch_label: "Ngưỡng",
+
+    lessons_eyebrow: "Học được gì",
+    lessons_title: "Sáu bài học rút ra",
+    lessons_desc: "Những chỗ tốn thời gian nhất khi dựng thật — ghi lại để bạn không phải trả giá lần nữa.",
+
+    check_eyebrow: "Tự chấm điểm",
+    check_title: "Checklist chuẩn MLOps",
+    check_desc: "Đủ mười gạch đầu dòng này thì bạn đang vận hành một hệ thống, chứ không phải trông một con server.",
+
+    scope_eyebrow: "Nói thẳng",
+    scope_title: "Ranh giới của kiến trúc này",
+    scope_desc: "Đủ nghiêm túc cho một đến vài node GPU. Vượt ngưỡng đó thì các giả định bắt đầu gãy.",
+
+    struct_eyebrow: "Bố cục repo",
+    struct_title: "Nội dung repo",
+    struct_body: "Toàn bộ case study nằm trong một repo phẳng: hướng dẫn triển khai, sơ đồ nguồn draw.io, và trang landing này.",
+    tree_c_landing: "# trang này",
+    tree_c_guide: "# hướng dẫn 12 phần",
+    tree_c_src: "# nguồn, mở bằng draw.io",
+    tree_c_png: "# bản xuất @2x",
+    tree_c_license: "# CC BY-NC-SA 4.0",
+
+    foot_license: "Giấy phép CC BY-NC-SA 4.0",
+    footer: "© 2026 · Chia sẻ mở cho cộng đồng.",
+    term_title: "gpu-node-01 · docker ps",
+    term_lines: [
+      { html: `<span class="t-prompt">$</span> <span class="t-cmd">docker compose</span> -f vllm-stack.yml up -d`, delay: 0 },
+      { html: `<span class="t-ok">✓</span> vllm-qwen&nbsp;&nbsp; <span class="t-dim">healthy</span>&nbsp;&nbsp; GPU 0 · :8001`, delay: 300 },
+      { html: `<span class="t-ok">✓</span> vllm-llama&nbsp; <span class="t-dim">healthy</span>&nbsp;&nbsp; GPU 1 · :8002`, delay: 600 },
+      { html: `<span class="t-ok">✓</span> litellm&nbsp;&nbsp;&nbsp;&nbsp; <span class="t-dim">healthy</span>&nbsp;&nbsp; :4000`, delay: 900 },
+      { html: `<span class="t-ok">✓</span> portainer&nbsp;&nbsp; <span class="t-dim">running</span>&nbsp;&nbsp; :9443`, delay: 1200 },
+      { html: `<span class="t-ok">✓</span> netdata&nbsp;&nbsp;&nbsp;&nbsp; <span class="t-dim">running</span>&nbsp;&nbsp; :19999`, delay: 1500 },
+      { html: `<span class="t-dim"># start_period 600s — lần đầu còn phải tải weight</span>`, delay: 1800 },
+      { html: `<span class="t-prompt">$</span> <span class="t-cmd">curl</span> localhost:4000/v1/chat/completions`, delay: 2100 },
+      { html: `<span class="t-warm">TTFT</span> 0.28s · 62 tok/s · KV cache 41%`, delay: 2400 },
+      { html: `<span class="t-dim"># netdata: vllm:* + GPU + cgroup, một trục thời gian</span>`, delay: 2700 },
+      { html: `<span class="t-prompt">$</span> <span class="t-cmd">git</span> commit -m "model: qwen2.5-7b → 14b"`, delay: 3000 },
+      { html: `<span class="t-dim">… portainer tự redeploy. không ai SSH vào server.</span>`, delay: 3300 },
+    ],
+  },
+
+  en: {
+    brand: "Self-hosted LLM · Case study",
+    brand_short: "Self-hosted LLM",
+    nav_arch: "Architecture",
+    nav_stack: "Stack",
+    nav_metrics: "Metrics",
+    nav_lessons: "Lessons",
+    nav_checklist: "Checklist",
+
+    eyebrow: "Case study · MLOps",
+    hero_title: 'Self-hosted LLM. <span class="text-glow">Actually operable.</span>',
+    hero_lead: "A self-run LLM inference cluster on your own GPU node: vLLM serves the models, LiteLLM is the gateway, Portainer CE is the control plane, Netdata is the observability layer — three Docker stacks in total.",
+    note_badge: "The point",
+    note_title: "Getting a model running takes ten minutes",
+    note_body: "The rest is the hard part: configuration versioned in Git, healthchecks that reflect reality, and application metrics sitting next to infrastructure metrics.",
+    cta_guide: "Read the guide",
+    cta_arch: "See the architecture",
+    cta_drawio: "Get the .drawio",
+
+    stat_stacks: "Docker stacks",
+    stat_models: "models in parallel",
+    stat_res: "metrics resolution",
+    stat_dash: "dashboards to write",
+
+    arch_eyebrow: "Under the hood",
+    arch_title: "System architecture",
+    arch_desc: "Six layers along the request path, plus one operations layer cutting across them. Click the diagram to open it full size.",
+    arch_c1_t: "The whole inference cluster",
+    arch_c1_d: "users → DMZ → apps → gateway → vLLM → infrastructure, with the operations layer on the right",
+    arch_note: 'The diagram uses only draw.io core shapes, so it opens anywhere without enabling extra shape libraries. The <code>.drawio</code> source lives in <code>diagrams/</code> — open it with draw.io Desktop, diagrams.net, or the VS Code Draw.io Integration extension.',
+
+    flow_solid_key: "Solid line",
+    flow_solid_t: "Request path",
+    flow_solid_d: "Straight top to bottom; each layer only knows the next one.",
+    flow_solid_list: `<li>Users · internal business systems</li>
+      <li>Reverse proxy — TLS, rate limit, IP allowlist</li>
+      <li>Open WebUI · RAG/Agent service</li>
+      <li><code>LiteLLM Proxy :4000</code></li>
+      <li>vLLM container A/B — GPU 0/1</li>
+      <li><code>hf-cache</code> volume — model weights</li>`,
+    flow_dashed_key: "Dashed line",
+    flow_dashed_t: "Operations path",
+    flow_dashed_d: "Runs perpendicular to the request path, cutting from the right column into serving.",
+    flow_dashed_list: `<li>Git repo → Portainer — GitOps polling / webhook</li>
+      <li>Portainer → serving — deploy, redeploy, logs, exec</li>
+      <li><code>go.d/prometheus</code> → scrapes <code>/metrics</code></li>
+      <li><code>nvidia_smi</code> + cgroups → GPU, VRAM, temperature</li>
+      <li>Netdata → Telegram/Slack on threshold breach</li>`,
+    flow_layer_key: "Boundaries",
+    flow_layer_t: "Why the layers",
+    flow_layer_d: "Clear boundaries let you swap one piece without touching the rest.",
+    flow_layer_list: `<li>Swap a model → only the serving layer</li>
+      <li>Change quota or API keys → only the gateway</li>
+      <li>Change alert thresholds → only <code>health.d/vllm.conf</code></li>
+      <li>Change TLS or IP policy → only the edge</li>`,
+
+    stack_eyebrow: "Components",
+    stack_title: "Technology stack",
+    stack_desc: "Nine components, each solving exactly one problem. Click a card for the official docs.",
+    search_ph: "Search components, roles, keywords…",
+    filter_all: "All",
+    filter_serving: "Serving",
+    filter_app: "Gateway & apps",
+    filter_ops: "Operations",
+    filter_infra: "Infrastructure",
+    layer_serving: "serving",
+    layer_app: "gateway & app",
+    layer_ops: "operations",
+    layer_infra: "infrastructure",
+    empty_title: "No components match",
+    empty_body: "Try another keyword or switch to All.",
+    result: "{n} components",
+    open_docs: "Docs",
+
+    metrics_eyebrow: "Observe",
+    metrics_title: "Metrics worth watching",
+    metrics_desc: "vLLM exposes Prometheus-format metrics at <code>/metrics</code>; Netdata's <code>go.d/prometheus</code> collector reads them directly — no separate Prometheus needed.",
+    watch_label: "Threshold",
+
+    lessons_eyebrow: "Takeaways",
+    lessons_title: "Six lessons learned",
+    lessons_desc: "The parts that cost the most time in a real build — written down so you don't pay twice.",
+
+    check_eyebrow: "Score yourself",
+    check_title: "MLOps-grade checklist",
+    check_desc: "Tick all ten and you are operating a system, not babysitting a server.",
+
+    scope_eyebrow: "Straight talk",
+    scope_title: "Where this architecture stops",
+    scope_desc: "Serious enough for one to a few GPU nodes. Past that, the assumptions start to break.",
+
+    struct_eyebrow: "Repo layout",
+    struct_title: "What's in the repo",
+    struct_body: "The whole case study lives in one flat repo: the deployment guide, the draw.io source diagram, and this landing page.",
+    tree_c_landing: "# this page",
+    tree_c_guide: "# 12-part guide (VI)",
+    tree_c_src: "# source, open in draw.io",
+    tree_c_png: "# @2x export",
+    tree_c_license: "# CC BY-NC-SA 4.0",
+
+    foot_license: "CC BY-NC-SA 4.0",
+    footer: "© 2026 · Shared openly with the community.",
+    term_title: "gpu-node-01 · docker ps",
+    term_lines: [
+      { html: `<span class="t-prompt">$</span> <span class="t-cmd">docker compose</span> -f vllm-stack.yml up -d`, delay: 0 },
+      { html: `<span class="t-ok">✓</span> vllm-qwen&nbsp;&nbsp; <span class="t-dim">healthy</span>&nbsp;&nbsp; GPU 0 · :8001`, delay: 300 },
+      { html: `<span class="t-ok">✓</span> vllm-llama&nbsp; <span class="t-dim">healthy</span>&nbsp;&nbsp; GPU 1 · :8002`, delay: 600 },
+      { html: `<span class="t-ok">✓</span> litellm&nbsp;&nbsp;&nbsp;&nbsp; <span class="t-dim">healthy</span>&nbsp;&nbsp; :4000`, delay: 900 },
+      { html: `<span class="t-ok">✓</span> portainer&nbsp;&nbsp; <span class="t-dim">running</span>&nbsp;&nbsp; :9443`, delay: 1200 },
+      { html: `<span class="t-ok">✓</span> netdata&nbsp;&nbsp;&nbsp;&nbsp; <span class="t-dim">running</span>&nbsp;&nbsp; :19999`, delay: 1500 },
+      { html: `<span class="t-dim"># start_period 600s — first run still has to pull weights</span>`, delay: 1800 },
+      { html: `<span class="t-prompt">$</span> <span class="t-cmd">curl</span> localhost:4000/v1/chat/completions`, delay: 2100 },
+      { html: `<span class="t-warm">TTFT</span> 0.28s · 62 tok/s · KV cache 41%`, delay: 2400 },
+      { html: `<span class="t-dim"># netdata: vllm:* + GPU + cgroup on one timeline</span>`, delay: 2700 },
+      { html: `<span class="t-prompt">$</span> <span class="t-cmd">git</span> commit -m "model: qwen2.5-7b → 14b"`, delay: 3000 },
+      { html: `<span class="t-dim">… portainer redeploys itself. nobody SSHes in.</span>`, delay: 3300 },
+    ],
+  },
+};
+
+/* ── Stack catalog ────────────────────────────────── */
+const STACK = [
+  {
+    slug: "vllm",
+    layer: "serving",
+    name: "vLLM",
+    role: { vi: "Serving engine", en: "Serving engine" },
+    why: {
+      vi: "PagedAttention + continuous batching cho throughput cao hơn nhiều lần so với transformers thuần. Expose sẵn API tương thích OpenAI nên mọi client có sẵn dùng được ngay.",
+      en: "PagedAttention plus continuous batching gives many times the throughput of plain transformers. Ships an OpenAI-compatible API, so existing clients work unchanged.",
+    },
+    tags: ["pagedattention", "openai-api", "prefix-caching", "gpu"],
+    port: ":8001 / :8002",
+    url: "https://docs.vllm.ai/",
+  },
+  {
+    slug: "litellm",
+    layer: "app",
+    name: "LiteLLM",
+    role: { vi: "Model gateway", en: "Model gateway" },
+    why: {
+      vi: "Một endpoint duy nhất cho nhiều model, quản lý API key, quota, fallback và logging. Client chỉ cần biết một địa chỉ dù backend đổi bao nhiêu lần.",
+      en: "One endpoint for many models, with API keys, quotas, fallback and logging. Clients keep a single address no matter how often the backend changes.",
+    },
+    tags: ["gateway", "routing", "quota", "fallback"],
+    port: ":4000",
+    url: "https://docs.litellm.ai/",
+  },
+  {
+    slug: "open-webui",
+    layer: "app",
+    name: "Open WebUI",
+    role: { vi: "Giao diện chat", en: "Chat interface" },
+    why: {
+      vi: "Giao diện chat sẵn dùng cho người dùng cuối, nói chuyện với gateway qua API chuẩn OpenAI — không phải viết front-end riêng.",
+      en: "A ready-made chat UI for end users, talking to the gateway over the standard OpenAI API — no custom front-end to build.",
+    },
+    tags: ["ui", "chat", "openai-api"],
+    port: ":3000",
+    url: "https://docs.openwebui.com/",
+  },
+  {
+    slug: "reverse-proxy",
+    layer: "app",
+    name: "Nginx / Caddy",
+    role: { vi: "Reverse proxy vùng biên", en: "Edge reverse proxy" },
+    why: {
+      vi: "Chấm dứt TLS, giới hạn tốc độ, lọc IP. Là thứ duy nhất được phép nhìn thấy từ ngoài — Portainer và Netdata đứng sau nó.",
+      en: "Terminates TLS, rate-limits, filters by IP. The only thing exposed outward — Portainer and Netdata sit behind it.",
+    },
+    tags: ["tls", "rate-limit", "ip-allowlist", "dmz"],
+    port: ":443",
+    url: "https://caddyserver.com/docs/",
+  },
+  {
+    slug: "portainer",
+    layer: "ops",
+    name: "Portainer CE",
+    role: { vi: "Control plane", en: "Control plane" },
+    why: {
+      vi: "Deploy stack thẳng từ Git (GitOps), xem log, exec, health, giới hạn tài nguyên và phân quyền — không ai phải SSH vào server nữa.",
+      en: "Deploys stacks straight from Git (GitOps), shows logs, exec, health, resource limits and RBAC — nobody has to SSH into the server.",
+    },
+    tags: ["gitops", "docker", "rbac", "healthcheck"],
+    port: ":9443",
+    url: "https://docs.portainer.io/",
+  },
+  {
+    slug: "netdata",
+    layer: "ops",
+    name: "Netdata",
+    role: { vi: "Observability", en: "Observability" },
+    why: {
+      vi: "Agent per-node, độ phân giải 1 giây, tự phát hiện container và GPU NVIDIA. Có sẵn storage engine, dashboard tự sinh và alarm engine nên không phải dựng thêm Prometheus/Grafana.",
+      en: "Per-node agent at one-second resolution, auto-detecting containers and NVIDIA GPUs. Ships its own storage engine, generated dashboards and alarm engine — no Prometheus/Grafana to stand up.",
+    },
+    tags: ["metrics", "alarm", "go.d", "nvidia_smi", "cgroup"],
+    port: ":19999",
+    url: "https://learn.netdata.cloud/",
+  },
+  {
+    slug: "docker",
+    layer: "infra",
+    name: "Docker Engine + Compose",
+    role: { vi: "Runtime container", en: "Container runtime" },
+    why: {
+      vi: "Mọi thành phần đều là một service trong compose file nằm trong Git. Cùng một network dùng chung để các container gọi nhau bằng tên service thay vì IP.",
+      en: "Every component is a service in a compose file that lives in Git. One shared network lets containers call each other by service name instead of IP.",
+    },
+    tags: ["compose", "network", "volume"],
+    port: "ai-net",
+    url: "https://docs.docker.com/compose/",
+  },
+  {
+    slug: "nvidia-toolkit",
+    layer: "infra",
+    name: "NVIDIA Container Toolkit",
+    role: { vi: "GPU passthrough", en: "GPU passthrough" },
+    why: {
+      vi: "Đưa GPU vào trong container. Nếu docker run --gpus all chưa ra bảng nvidia-smi thì đừng đi tiếp — mọi lỗi phía sau đều quy về đây.",
+      en: "Exposes the GPU inside containers. If docker run --gpus all does not print an nvidia-smi table, stop right there — every later failure traces back to this.",
+    },
+    tags: ["cuda", "driver-550", "runtime-nvidia", "device_ids"],
+    port: "runtime",
+    url: "https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/",
+  },
+  {
+    slug: "minio",
+    layer: "infra",
+    name: "MinIO",
+    role: { vi: "Model registry (tuỳ chọn)", en: "Model registry (optional)" },
+    why: {
+      vi: "Chỉ cần khi bạn muốn một registry model nội bộ, không phụ thuộc mạng ra Hugging Face Hub mỗi lần dựng node mới.",
+      en: "Only needed if you want an internal model registry so spinning up a new node does not depend on reaching Hugging Face Hub.",
+    },
+    tags: ["s3", "registry", "storage"],
+    port: ":9000",
+    url: "https://min.io/docs/minio/container/index.html",
+  },
+];
+
+/* ── vLLM metrics ─────────────────────────────────── */
+const METRICS = [
+  {
+    name: "vllm:num_requests_running",
+    desc: {
+      vi: "Số request đang sinh token ngay lúc này.",
+      en: "Requests actively generating tokens right now.",
+    },
+    watch: {
+      vi: "so với <b>--max-num-seqs</b> để biết đã bão hoà chưa",
+      en: "compare against <b>--max-num-seqs</b> to see if you are saturated",
+    },
+  },
+  {
+    name: "vllm:num_requests_waiting",
+    desc: {
+      vi: "Số request nằm chờ trong hàng đợi.",
+      en: "Requests sitting in the queue.",
+    },
+    watch: {
+      vi: "lớn hơn <b>0</b> kéo dài = thiếu công suất, cần thêm replica hoặc GPU",
+      en: "sustained above <b>0</b> means you are out of capacity — add a replica or a GPU",
+    },
+  },
+  {
+    name: "vllm:gpu_cache_usage_perc",
+    desc: {
+      vi: "Tỉ lệ KV cache trên GPU đã dùng.",
+      en: "Share of GPU KV cache in use.",
+    },
+    watch: {
+      vi: "warn <b>0.85</b> · crit <b>0.95</b> — chạm 1.0 thì request bắt đầu bị preempt",
+      en: "warn at <b>0.85</b>, crit at <b>0.95</b> — at 1.0 requests start getting preempted",
+    },
+  },
+  {
+    name: "vllm:time_to_first_token_seconds",
+    desc: {
+      vi: "TTFT — chỉ số người dùng cảm nhận trực tiếp nhất.",
+      en: "TTFT — the number users feel most directly.",
+    },
+    watch: {
+      vi: "ghi lại <b>baseline</b> lúc hệ thống còn khoẻ để có cái mà so",
+      en: "record a <b>baseline</b> while the system is healthy so you have something to compare",
+    },
+  },
+  {
+    name: "vllm:time_per_output_token_seconds",
+    desc: {
+      vi: "Tốc độ sinh token — quyết định cảm giác chữ chạy nhanh hay chậm.",
+      en: "Token generation speed — decides whether text feels fast or sluggish.",
+    },
+    watch: {
+      vi: "tụt dần theo thời gian thường là <b>GPU throttle vì nhiệt</b>",
+      en: "a slow decline usually means <b>thermal GPU throttling</b>",
+    },
+  },
+  {
+    name: "vllm:e2e_request_latency_seconds",
+    desc: {
+      vi: "Độ trễ toàn trình, từ lúc nhận request tới token cuối.",
+      en: "End-to-end latency, from request received to last token.",
+    },
+    watch: {
+      vi: "dùng làm cơ sở cho <b>SLO</b>",
+      en: "use this as the basis for your <b>SLO</b>",
+    },
+  },
+  {
+    name: "vllm:request_success_total",
+    desc: {
+      vi: "Đếm request thành công.",
+      en: "Counter of successful requests.",
+    },
+    watch: {
+      vi: "so với tổng request để suy ra <b>tỉ lệ lỗi</b>",
+      en: "divide by total requests to derive the <b>error rate</b>",
+    },
+  },
+];
+
+/* ── Lessons ──────────────────────────────────────── */
+const LESSONS = [
+  {
+    title: { vi: "start_period phải đủ dài", en: "start_period must be long enough" },
+    body: {
+      vi: "Lần chạy đầu, vLLM tải hàng chục GB weight rồi mới build CUDA graph. Đặt 30s thì Docker kết luận container hỏng và Portainer hiện unhealthy màu cam trong khi model đang tải hoàn toàn bình thường. Đặt 600s cho lần đầu.",
+      en: "On first run vLLM pulls tens of GB of weights before it even builds the CUDA graph. Set 30s and Docker declares the container broken — Portainer turns orange while the model is loading perfectly fine. Use 600s for the first run.",
+    },
+  },
+  {
+    title: { vi: "Tách served-model-name khỏi model", en: "Decouple served-model-name from model" },
+    body: {
+      vi: "Tên model client nhìn thấy phải ổn định và độc lập với đường dẫn checkpoint thật. Đây là điều kiện để đổi model backend theo kiểu blue-green mà không client nào phải sửa code.",
+      en: "The name clients see must stay stable and independent from the real checkpoint path. That is what makes blue-green model swaps possible without a single client code change.",
+    },
+  },
+  {
+    title: { vi: "Không publish cổng vLLM", en: "Never publish the vLLM port" },
+    body: {
+      vi: "Bỏ hẳn mục ports của container vLLM, chỉ để gateway expose; các container gọi nhau qua network nội bộ bằng tên service. Một endpoint vLLM mở là một GPU miễn phí cho người lạ — luôn đặt VLLM_API_KEY.",
+      en: "Drop the ports section on the vLLM container entirely and let only the gateway expose anything; containers reach each other by service name on the internal network. An open vLLM endpoint is a free GPU for strangers — always set VLLM_API_KEY.",
+    },
+  },
+  {
+    title: { vi: "Portainer mount docker.sock", en: "Portainer mounts docker.sock" },
+    body: {
+      vi: "Ai vào được Portainer thì gần như có quyền root trên host. Đừng expose cổng 9443 ra Internet trần: đặt sau reverse proxy có TLS và giới hạn IP, hoặc chỉ cho truy cập qua VPN.",
+      en: "Anyone who reaches Portainer effectively has root on the host. Do not expose port 9443 to the raw Internet: put it behind a TLS reverse proxy with an IP allowlist, or reach it over VPN only.",
+    },
+  },
+  {
+    title: { vi: "Netdata mặc định không có xác thực", en: "Netdata ships without auth" },
+    body: {
+      vi: "Bản agent tự host không có lớp đăng nhập. Cổng 19999 phải nằm sau cùng một hàng rào với Portainer. Đổi lại, một agent duy nhất lo cả metrics hạ tầng lẫn vllm:* trên cùng một trục thời gian.",
+      en: "The self-hosted agent has no login layer. Port 19999 belongs behind the same fence as Portainer. In exchange, one agent covers both infrastructure metrics and vllm:* on a single timeline.",
+    },
+  },
+  {
+    title: { vi: "Ghi baseline khi còn khoẻ", en: "Record a baseline while healthy" },
+    body: {
+      vi: "TTFT và throughput ở mức tải bình thường là con số duy nhất giúp bạn phân biệt hôm nay chậm thật với hôm nay cảm giác chậm khi có sự cố.",
+      en: "TTFT and throughput under normal load are the only numbers that let you tell a real slowdown from a perceived one when something goes wrong.",
+    },
+  },
+];
+
+/* ── MLOps checklist ──────────────────────────────── */
+const CHECKLIST = [
+  {
+    vi: "Compose file nằm trong Git, deploy qua Portainer GitOps, không sửa tay trên server",
+    en: "Compose files live in Git, deployed through Portainer GitOps, never hand-edited on the server",
+  },
+  {
+    vi: "Mọi container inference đều có <code>healthcheck</code> với <code>start_period</code> đủ dài",
+    en: "Every inference container has a <code>healthcheck</code> with a long enough <code>start_period</code>",
+  },
+  {
+    vi: "Model weight nằm trên volume riêng, không nằm trong lớp image",
+    en: "Model weights live on their own volume, not baked into an image layer",
+  },
+  {
+    vi: "<code>--served-model-name</code> ổn định, tách khỏi đường dẫn model thật",
+    en: "<code>--served-model-name</code> is stable and decoupled from the real model path",
+  },
+  {
+    vi: "Có gateway đứng trước, client không gọi thẳng vLLM",
+    en: "A gateway sits in front; clients never call vLLM directly",
+  },
+  {
+    vi: "Netdata thu được cả metrics hạ tầng, GPU và <code>vllm:*</code>",
+    en: "Netdata collects infrastructure metrics, GPU metrics and <code>vllm:*</code> alike",
+  },
+  {
+    vi: "Có alarm cho <code>num_requests_waiting</code> và <code>gpu_cache_usage_perc</code>, gửi ra kênh chat",
+    en: "Alarms exist for <code>num_requests_waiting</code> and <code>gpu_cache_usage_perc</code>, routed to a chat channel",
+  },
+  {
+    vi: "Không cổng nào của vLLM, Portainer hay Netdata mở trực tiếp ra Internet",
+    en: "No vLLM, Portainer or Netdata port is exposed directly to the Internet",
+  },
+  {
+    vi: "Có quy trình đổi model theo kiểu blue-green",
+    en: "There is a blue-green procedure for swapping models",
+  },
+  {
+    vi: "Đã ghi lại baseline TTFT và throughput ở mức tải bình thường",
+    en: "A TTFT and throughput baseline under normal load has been recorded",
+  },
+];
+
+/* ── Scope limits ─────────────────────────────────── */
+const SCOPE = [
+  {
+    title: { vi: "Netdata thay Prometheus + Grafana", en: "Netdata instead of Prometheus + Grafana" },
+    body: {
+      vi: "Chỉ hợp lý ở quy mô nhỏ. Cần lưu trữ dài hạn tập trung cho hàng chục node hoặc truy vấn PromQL phức tạp thì bổ sung Prometheus — Netdata vẫn xuất được dữ liệu ra qua exporting engine.",
+      en: "Only sensible at small scale. For centralised long-term storage across dozens of nodes or complex PromQL, add Prometheus — Netdata can still export into it.",
+    },
+  },
+  {
+    title: { vi: "Không có autoscaling", en: "No autoscaling" },
+    body: {
+      vi: "Số replica cố định theo số GPU vật lý. Cần co giãn theo tải thì phải chuyển sang Kubernetes với KServe hoặc Ray Serve.",
+      en: "Replica count is pinned to physical GPUs. If you need to scale with load, move to Kubernetes with KServe or Ray Serve.",
+    },
+  },
+  {
+    title: { vi: "Portainer là control plane một node", en: "Portainer is a single-node control plane" },
+    body: {
+      vi: "Nhiều node thì dùng Portainer Agent, hoặc chuyển hẳn sang một orchestrator thật.",
+      en: "For multiple nodes use Portainer Agent, or move to a real orchestrator outright.",
+    },
+  },
+  {
+    title: { vi: "MinIO là tuỳ chọn", en: "MinIO is optional" },
+    body: {
+      vi: "Chỉ cần khi muốn registry model nội bộ. Bỏ đi thì vLLM tải thẳng weight từ Hugging Face Hub về volume hf-cache.",
+      en: "Only needed for an internal model registry. Drop it and vLLM pulls weights straight from Hugging Face Hub into the hf-cache volume.",
+    },
+  },
+];
+
+let currentLang = localStorage.getItem("llm-cs-lang") || "vi";
+let currentFilter = "all";
+
+/* ── Theme ────────────────────────────────────────── */
+const sunSVG = `<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>`;
+const moonSVG = `<path d="M21 14.5A8.5 8.5 0 1 1 9.5 3a7 7 0 0 0 11.5 11.5z"/>`;
+
+function getPreferredTheme() {
+  const saved = localStorage.getItem("llm-cs-theme");
+  if (saved === "light" || saved === "dark") return saved;
+  return window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+function applyTheme(theme) {
+  document.documentElement.setAttribute("data-theme", theme);
+  localStorage.setItem("llm-cs-theme", theme);
+  const icon = document.getElementById("themeIcon");
+  if (icon) icon.innerHTML = theme === "dark" ? sunSVG : moonSVG;
+}
+applyTheme(getPreferredTheme());
+document.getElementById("themeToggle").addEventListener("click", () => {
+  const next = document.documentElement.getAttribute("data-theme") === "dark" ? "light" : "dark";
+  applyTheme(next);
+});
+
+/* ── Helpers ──────────────────────────────────────── */
+function t(key) {
+  return (I18N[currentLang] && I18N[currentLang][key]) || I18N.en[key] || key;
+}
+function pick(obj) {
+  return (obj && (obj[currentLang] || obj.en)) || "";
+}
+
+/* ── Repo links ───────────────────────────────────── */
+["ghTop", "ghFoot"].forEach((id) => {
+  const el = document.getElementById(id);
+  if (el) el.href = REPO_URL;
+});
+
+/* ── Tree ─────────────────────────────────────────── */
+function renderTree() {
+  const tree = document.getElementById("treeCode");
+  if (!tree) return;
+  tree.innerHTML =
+`<span class="d">llm-internal/</span>
+├── <span class="f">index.html</span>                        <span class="c">${t("tree_c_landing")}</span>
+├── <span class="f">README.md</span>                         <span class="c">vi + en</span>
+├── <span class="f">${GUIDE_PATH}</span>
+│                                     <span class="c">${t("tree_c_guide")}</span>
+├── <span class="d">diagrams/</span>
+│   ├── <span class="f">architecture-llm-noi-bo.drawio</span>  <span class="c">${t("tree_c_src")}</span>
+│   └── <span class="f">architecture-llm-noi-bo.png</span>     <span class="c">${t("tree_c_png")}</span>
+├── <span class="f">LICENSE</span>                           <span class="c">${t("tree_c_license")}</span>
+└── <span class="f">.gitignore</span>`;
+}
+
+/* ── Stack cards ──────────────────────────────────── */
+function stackHaystack(c) {
+  return [c.slug, c.name, pick(c.role), c.role.en, c.role.vi, pick(c.why), (c.tags || []).join(" "), c.layer]
+    .join(" ")
+    .toLowerCase();
+}
+
+function renderStack() {
+  const q = (document.getElementById("stackSearch").value || "").toLowerCase().trim();
+  const grid = document.getElementById("stackGrid");
+  grid.innerHTML = "";
+
+  const list = STACK.filter((c) => {
+    if (currentFilter !== "all" && c.layer !== currentFilter) return false;
+    if (q) return stackHaystack(c).includes(q);
+    return true;
+  });
+
+  document.getElementById("resultCount").textContent = t("result").replace("{n}", list.length);
+  document.getElementById("stackEmpty").dataset.visible = list.length ? "false" : "true";
+
+  list.forEach((c, i) => {
+    const a = document.createElement("a");
+    a.href = c.url;
+    a.target = "_blank";
+    a.rel = "noopener noreferrer";
+    a.className = "project-card fade-up";
+    a.style.animationDelay = `${Math.min(i, 12) * 0.04}s`;
+    a.id = `stack-${c.slug}`;
+    a.dataset.layer = c.layer;
+
+    a.innerHTML = `
+      <div class="card-top">
+        <span class="day"><b>${c.name.toUpperCase()}</b></span>
+        <span class="status-pill ${c.layer}"><span class="dot"></span>${t("layer_" + c.layer)}</span>
+      </div>
+      <div class="card-body">
+        <h3>${pick(c.role)}</h3>
+        <p>${pick(c.why)}</p>
+        <div class="chips">
+          ${(c.tags || []).slice(0, 3).map((tag, ti) =>
+            `<span class="chip${ti === 0 ? " accent" : ""}">#${tag}</span>`
+          ).join("")}
+        </div>
+        <div class="card-meta">
+          <span class="path">${c.port}</span>
+          <span class="arrow">${t("open_docs")} →</span>
+        </div>
+      </div>
+    `;
+    grid.appendChild(a);
+  });
+}
+
+/* ── Metric cards ─────────────────────────────────── */
+function renderMetrics() {
+  const grid = document.getElementById("metricGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  METRICS.forEach((m, i) => {
+    const el = document.createElement("article");
+    el.className = "metric fade-up";
+    el.style.animationDelay = `${Math.min(i, 8) * 0.05}s`;
+    el.innerHTML = `
+      <span class="name">${m.name}</span>
+      <p>${pick(m.desc)}</p>
+      <span class="watch">${t("watch_label")} · ${pick(m.watch)}</span>
+    `;
+    grid.appendChild(el);
+  });
+}
+
+/* ── Lessons ──────────────────────────────────────── */
+function renderLessons() {
+  const grid = document.getElementById("lessonGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  LESSONS.forEach((l, i) => {
+    const el = document.createElement("article");
+    el.className = "rule fade-up";
+    el.style.animationDelay = `${Math.min(i, 8) * 0.05}s`;
+    el.innerHTML = `
+      <div class="num">${String(i + 1).padStart(2, "0")}</div>
+      <h3>${pick(l.title)}</h3>
+      <p>${pick(l.body)}</p>
+    `;
+    grid.appendChild(el);
+  });
+}
+
+/* ── Checklist ────────────────────────────────────── */
+function renderChecklist() {
+  const list = document.getElementById("checkList");
+  if (!list) return;
+  list.innerHTML = "";
+  CHECKLIST.forEach((item) => {
+    const li = document.createElement("li");
+    li.innerHTML = `<span>${pick(item)}</span>`;
+    list.appendChild(li);
+  });
+}
+
+/* ── Scope ────────────────────────────────────────── */
+function renderScope() {
+  const grid = document.getElementById("scopeGrid");
+  if (!grid) return;
+  grid.innerHTML = "";
+  SCOPE.forEach((s) => {
+    const el = document.createElement("div");
+    el.innerHTML = `<b>${pick(s.title)}</b>${pick(s.body)}`;
+    grid.appendChild(el);
+  });
+}
+
+/* ── Terminal ─────────────────────────────────────── */
+function playTerminal() {
+  const body = document.getElementById("termBody");
+  if (!body) return;
+  body.innerHTML = "";
+  const lines = t("term_lines") || I18N.en.term_lines;
+  lines.forEach((line) => {
+    const div = document.createElement("div");
+    div.className = "t-line";
+    div.style.animationDelay = `${line.delay}ms`;
+    div.innerHTML = line.html;
+    body.appendChild(div);
+  });
+}
+
+/* ── i18n apply ───────────────────────────────────── */
+function applyI18n() {
+  document.documentElement.lang = currentLang;
+  document.querySelectorAll("[data-i18n]").forEach((el) => {
+    el.textContent = t(el.getAttribute("data-i18n"));
+  });
+  document.querySelectorAll("[data-i18n-html]").forEach((el) => {
+    el.innerHTML = t(el.getAttribute("data-i18n-html"));
+  });
+  document.querySelectorAll("[data-i18n-placeholder]").forEach((el) => {
+    el.placeholder = t(el.getAttribute("data-i18n-placeholder"));
+  });
+  document.querySelectorAll(".lang-switch button").forEach((btn) => {
+    btn.setAttribute("aria-pressed", btn.dataset.lang === currentLang ? "true" : "false");
+  });
+  document.getElementById("footerCopy").textContent = t("footer");
+  document.getElementById("termTitle").textContent = t("term_title");
+  document.title = currentLang === "vi"
+    ? "LLM nội bộ · vLLM + Portainer CE + Netdata"
+    : "Self-hosted LLM · vLLM + Portainer CE + Netdata";
+
+  renderTree();
+  renderStack();
+  renderMetrics();
+  renderLessons();
+  renderChecklist();
+  renderScope();
+  playTerminal();
+}
+
+document.querySelectorAll(".lang-switch button").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    currentLang = btn.dataset.lang;
+    localStorage.setItem("llm-cs-lang", currentLang);
+    applyI18n();
+  });
+});
+
+document.getElementById("stackSearch").addEventListener("input", renderStack);
+document.querySelectorAll(".tab").forEach((tab) => {
+  tab.addEventListener("click", () => {
+    document.querySelectorAll(".tab").forEach((x) => x.setAttribute("aria-selected", "false"));
+    tab.setAttribute("aria-selected", "true");
+    currentFilter = tab.dataset.filter;
+    renderStack();
+  });
+});
+
+/* ── Boot ─────────────────────────────────────────── */
+applyI18n();
+</script>
+</body>
+</html>

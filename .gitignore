@@ -1,0 +1,24 @@
+# Secrets — không bao giờ commit / never commit
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets/
+
+# Compose overrides cục bộ / local compose overrides
+docker-compose.override.yml
+docker-compose.local.yml
+
+# draw.io backup
+*.drawio.bkp
+*.drawio.dtmp
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+*.swp
+*~
