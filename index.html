@@ -1561,6 +1561,7 @@
    Change this single line after creating the repo.      */
 const REPO_URL = "https://github.com/KhaiTrang1995/llm-internal";
 const GUIDE_PATH = "01-huong-dan-vllm-portainer-netdata.md";
+const POST_PATH  = "02-bai-dang-cong-dong.md";
 
 /* ── i18n ─────────────────────────────────────────── */
 const I18N = {
@@ -1659,7 +1660,8 @@ const I18N = {
     struct_title: "Nội dung repo",
     struct_body: "Toàn bộ case study nằm trong một repo phẳng: hướng dẫn triển khai, sơ đồ nguồn draw.io, và trang landing này.",
     tree_c_landing: "# trang này",
-    tree_c_guide: "# hướng dẫn 12 phần",
+    tree_c_guide: "# hướng dẫn 18 phần",
+    tree_c_post: "# bản tóm tắt chia sẻ",
     tree_c_src: "# nguồn, mở bằng draw.io",
     tree_c_png: "# bản xuất @2x",
     tree_c_license: "# CC BY-NC-SA 4.0",
@@ -1778,7 +1780,8 @@ const I18N = {
     struct_title: "What's in the repo",
     struct_body: "The whole case study lives in one flat repo: the deployment guide, the draw.io source diagram, and this landing page.",
     tree_c_landing: "# this page",
-    tree_c_guide: "# 12-part guide (VI)",
+    tree_c_guide: "# 18-part guide (VI)",
+    tree_c_post: "# ready-made summary (VI)",
     tree_c_src: "# source, open in draw.io",
     tree_c_png: "# @2x export",
     tree_c_license: "# CC BY-NC-SA 4.0",
@@ -2058,8 +2061,8 @@ const CHECKLIST = [
     en: "Compose files live in Git, deployed through Portainer GitOps, never hand-edited on the server",
   },
   {
-    vi: "Mọi container inference đều có <code>healthcheck</code> với <code>start_period</code> đủ dài",
-    en: "Every inference container has a <code>healthcheck</code> with a long enough <code>start_period</code>",
+    vi: "Mọi image pin theo tag đã kiểm thử, production pin theo digest",
+    en: "Every image is pinned to a tested tag; production pins by digest",
   },
   {
     vi: "Model weight nằm trên volume riêng, không nằm trong lớp image",
@@ -2070,24 +2073,52 @@ const CHECKLIST = [
     en: "<code>--served-model-name</code> is stable and decoupled from the real model path",
   },
   {
-    vi: "Có gateway đứng trước, client không gọi thẳng vLLM",
-    en: "A gateway sits in front; clients never call vLLM directly",
+    vi: "Có <code>.env.example</code> trong repo và <code>.env</code> thật nằm ngoài Git",
+    en: "<code>.env.example</code> is committed and the real <code>.env</code> stays out of Git",
+  },
+  {
+    vi: "Cả năm service đều có <code>healthcheck</code> và đã thực sự đạt <code>healthy</code> một lần",
+    en: "All five services have a <code>healthcheck</code> and have each reached <code>healthy</code> at least once",
+  },
+  {
+    vi: "<code>start_period</code> của container inference đủ dài cho lần tải model đầu tiên",
+    en: "<code>start_period</code> on inference containers covers the first model download",
+  },
+  {
+    vi: "Gateway khởi động sau lớp serving nhờ <code>depends_on</code> với <code>condition: service_healthy</code>",
+    en: "The gateway starts after the serving layer via <code>depends_on</code> with <code>condition: service_healthy</code>",
+  },
+  {
+    vi: "Mọi service có <code>mem_limit</code>; service không phải inference có thêm <code>cpus</code> và <code>pids_limit</code>",
+    en: "Every service has <code>mem_limit</code>; non-inference services also have <code>cpus</code> and <code>pids_limit</code>",
+  },
+  {
+    vi: "Có quy trình đổi model theo kiểu blue-green, đã diễn tập ít nhất một lần",
+    en: "A blue-green model swap procedure exists and has been rehearsed once",
+  },
+  {
+    vi: "Không cổng nào của vLLM, LiteLLM, Portainer hay Netdata mở trực tiếp ra Internet",
+    en: "No vLLM, LiteLLM, Portainer or Netdata port is exposed directly to the Internet",
+  },
+  {
+    vi: "<code>VLLM_API_KEY</code> đã bật, gọi <code>/v1/models</code> không kèm key trả về 401",
+    en: "<code>VLLM_API_KEY</code> is set, and calling <code>/v1/models</code> without it returns 401",
+  },
+  {
+    vi: "Netdata đã giới hạn binding hoặc có xác thực đứng trước",
+    en: "Netdata is either bound to loopback or sits behind authentication",
+  },
+  {
+    vi: "Đã quét image bằng Trivy và lưu kết quả làm mốc so sánh",
+    en: "Images have been scanned with Trivy and the result kept as a baseline",
   },
   {
     vi: "Netdata thu được cả metrics hạ tầng, GPU và <code>vllm:*</code>",
     en: "Netdata collects infrastructure metrics, GPU metrics and <code>vllm:*</code> alike",
   },
   {
-    vi: "Có alarm cho <code>num_requests_waiting</code> và <code>gpu_cache_usage_perc</code>, gửi ra kênh chat",
-    en: "Alarms exist for <code>num_requests_waiting</code> and <code>gpu_cache_usage_perc</code>, routed to a chat channel",
-  },
-  {
-    vi: "Không cổng nào của vLLM, Portainer hay Netdata mở trực tiếp ra Internet",
-    en: "No vLLM, Portainer or Netdata port is exposed directly to the Internet",
-  },
-  {
-    vi: "Có quy trình đổi model theo kiểu blue-green",
-    en: "There is a blue-green procedure for swapping models",
+    vi: "Có alarm cho <code>num_requests_waiting</code> và <code>gpu_cache_usage_perc</code>, đã bắn thử thành công ra kênh chat",
+    en: "Alarms exist for <code>num_requests_waiting</code> and <code>gpu_cache_usage_perc</code>, and a test alert has actually landed in the chat channel",
   },
   {
     vi: "Đã ghi lại baseline TTFT và throughput ở mức tải bình thường",
@@ -2175,6 +2206,8 @@ function renderTree() {
 ├── <span class="f">README.md</span>                         <span class="c">vi + en</span>
 ├── <span class="f">${GUIDE_PATH}</span>
 │                                     <span class="c">${t("tree_c_guide")}</span>
+├── <span class="f">${POST_PATH}</span>
+│                                     <span class="c">${t("tree_c_post")}</span>
 ├── <span class="d">diagrams/</span>
 │   ├── <span class="f">architecture-llm-noi-bo.drawio</span>  <span class="c">${t("tree_c_src")}</span>
 │   └── <span class="f">architecture-llm-noi-bo.png</span>     <span class="c">${t("tree_c_png")}</span>

@@ -134,15 +134,35 @@ Toàn bộ compose file, tham số vLLM và cấu hình collector nằm trong h�
 
 ## Checklist chuẩn MLOps
 
+Bản đầy đủ kèm giải thích nằm ở [mục 15 của hướng dẫn](01-huong-dan-vllm-portainer-netdata.md#15-checklist-nghiệm-thu).
+
+**Cấu hình và triển khai**
+
 - [ ] Compose file nằm trong Git, deploy qua Portainer GitOps, không sửa tay trên server
-- [ ] Mọi container inference đều có `healthcheck` với `start_period` đủ dài
+- [ ] Mọi image pin theo tag đã kiểm thử; production pin theo digest
 - [ ] Model weight nằm trên volume riêng, không nằm trong lớp image
 - [ ] `--served-model-name` ổn định, tách khỏi đường dẫn model thật
-- [ ] Có gateway đứng trước, client không gọi thẳng vLLM
+- [ ] Có `.env.example` trong repo và `.env` thật nằm ngoài Git
+
+**Độ tin cậy**
+
+- [ ] Cả năm service đều có `healthcheck` và đã thực sự đạt `healthy` một lần
+- [ ] `start_period` của container inference đủ dài cho lần tải model đầu tiên
+- [ ] Gateway khởi động sau lớp serving nhờ `depends_on` với `condition: service_healthy`
+- [ ] Mọi service có `mem_limit`; service không phải inference có thêm `cpus` và `pids_limit`
+- [ ] Có quy trình đổi model theo kiểu blue-green, đã diễn tập ít nhất một lần
+
+**Bảo mật**
+
+- [ ] Không cổng nào của vLLM/LiteLLM/Portainer/Netdata mở trực tiếp ra Internet
+- [ ] `VLLM_API_KEY` đã bật, gọi `/v1/models` không kèm key trả về 401
+- [ ] Netdata đã giới hạn binding hoặc có xác thực đứng trước
+- [ ] Đã quét image bằng Trivy và lưu kết quả làm mốc so sánh
+
+**Quan sát**
+
 - [ ] Netdata thu được cả metrics hạ tầng, GPU và `vllm:*`
-- [ ] Có alarm cho `num_requests_waiting` và `gpu_cache_usage_perc`, gửi ra kênh chat
-- [ ] Không cổng nào của vLLM/Portainer/Netdata mở trực tiếp ra Internet
-- [ ] Có quy trình đổi model theo kiểu blue-green
+- [ ] Có alarm cho `num_requests_waiting` và `gpu_cache_usage_perc`, đã bắn thử thành công ra kênh chat
 - [ ] Đã ghi lại baseline: TTFT và throughput ở mức tải bình thường
 
 ## Ranh giới của kiến trúc này
@@ -160,7 +180,8 @@ Kiến trúc này đủ nghiêm túc cho quy mô **một đến vài node GPU**.
 llm-internal/
 ├── index.html                                # landing page song ngữ (GitHub Pages)
 ├── README.md                                 # tài liệu này
-├── 01-huong-dan-vllm-portainer-netdata.md    # hướng dẫn triển khai đầy đủ, 12 phần
+├── 01-huong-dan-vllm-portainer-netdata.md    # hướng dẫn triển khai đầy đủ, 18 phần
+├── 02-bai-dang-cong-dong.md                  # bản tóm tắt soạn sẵn để chia sẻ cộng đồng
 ├── diagrams/
 │   ├── architecture-llm-noi-bo.drawio        # sơ đồ nguồn (mxGraph XML, core shapes)
 │   └── architecture-llm-noi-bo.png           # bản xuất PNG @2x
@@ -293,15 +314,35 @@ Every compose file, vLLM flag and collector config is in the guide: **[01-huong-
 
 ## MLOps-grade checklist
 
+The annotated version lives in [part 15 of the guide](01-huong-dan-vllm-portainer-netdata.md#15-checklist-nghiệm-thu).
+
+**Configuration and deployment**
+
 - [ ] Compose files live in Git, deployed via Portainer GitOps, never hand-edited on the server
-- [ ] Every inference container has a `healthcheck` with a long enough `start_period`
+- [ ] Every image is pinned to a tag you have tested; production pins by digest
 - [ ] Model weights live on their own volume, not baked into an image layer
 - [ ] `--served-model-name` is stable and decoupled from the real model path
-- [ ] A gateway sits in front; clients never call vLLM directly
+- [ ] `.env.example` is committed and the real `.env` stays out of Git
+
+**Reliability**
+
+- [ ] All five services have a `healthcheck` and have each reached `healthy` at least once
+- [ ] `start_period` on inference containers covers the first model download
+- [ ] The gateway starts after the serving layer via `depends_on` with `condition: service_healthy`
+- [ ] Every service has `mem_limit`; non-inference services also have `cpus` and `pids_limit`
+- [ ] A blue-green model swap procedure exists and has been rehearsed once
+
+**Security**
+
+- [ ] No vLLM/LiteLLM/Portainer/Netdata port is exposed directly to the Internet
+- [ ] `VLLM_API_KEY` is set, and calling `/v1/models` without it returns 401
+- [ ] Netdata is either bound to loopback or sits behind authentication
+- [ ] Images have been scanned with Trivy and the result kept as a baseline
+
+**Observability**
+
 - [ ] Netdata collects infrastructure metrics, GPU metrics and `vllm:*` alike
-- [ ] Alarms exist for `num_requests_waiting` and `gpu_cache_usage_perc`, routed to a chat channel
-- [ ] No vLLM/Portainer/Netdata port is exposed directly to the Internet
-- [ ] There is a blue-green procedure for swapping models
+- [ ] Alarms exist for `num_requests_waiting` and `gpu_cache_usage_perc`, and a test alert has actually landed in the chat channel
 - [ ] A TTFT and throughput baseline under normal load has been recorded
 
 ## Where this architecture stops
@@ -319,7 +360,8 @@ It is serious enough for **one to a few GPU nodes**. Past that, the assumptions 
 llm-internal/
 ├── index.html                                # bilingual landing page (GitHub Pages)
 ├── README.md                                 # this document
-├── 01-huong-dan-vllm-portainer-netdata.md    # full deployment guide, 12 parts (Vietnamese)
+├── 01-huong-dan-vllm-portainer-netdata.md    # full deployment guide, 18 parts (Vietnamese)
+├── 02-bai-dang-cong-dong.md                  # ready-made summary for sharing (Vietnamese)
 ├── diagrams/
 │   ├── architecture-llm-noi-bo.drawio        # source diagram (mxGraph XML, core shapes)
 │   └── architecture-llm-noi-bo.png           # @2x PNG export
