@@ -6,14 +6,17 @@ status: review
 lang: vi
 owner: TECHSpherex
 created: 2026-08-13
-updated: 2026-08-14
+updated: 2026-08-16
 changelog:
+  - 2026-08-16: Thêm mục 11.4 và 11.5 về ghi vết request qua LiteLLM, thêm service PostgreSQL, ghi rõ evaluation nằm ngoài phạm vi. Checklist lên 19 mục.
   - 2026-08-14: Bản đầu tiên công bố cho cộng đồng — 18 mục, 3 stack Compose, checklist nghiệm thu 17 mục.
 ---
 
 # Ảo hoá LLM bằng vLLM, quản lý bằng Portainer CE và giám sát bằng Netdata
 
 > Hướng dẫn triển khai một cụm inference LLM tự vận hành theo chuẩn MLOps: **vLLM** làm lớp phục vụ model, **LiteLLM** làm gateway, **Portainer CE** làm control plane cho container, **Netdata** làm lớp quan sát.
+
+> 🇬🇧 **English readers** — this deployment guide is Vietnamese only. The architecture overview, component table and acceptance checklist are available in English in the [README](README.md#-english), and the architecture diagram has an English edition at [`diagrams/architecture-llm-internal-en.png`](diagrams/architecture-llm-internal-en.png). Every Compose file, command and metric name below is language-neutral and can be read as-is.
 
 ---
 
@@ -41,6 +44,7 @@ Những phần dưới đây cố tình để trống vì mỗi tổ chức có 
 | RAG, vector database, agent framework | Nằm phía trên gateway, không ảnh hưởng cách vận hành lớp serving |
 | SSO, OIDC, phân quyền theo phòng ban | Phụ thuộc hệ thống danh tính sẵn có của từng nơi |
 | Chọn model nào tốt nhất | Phụ thuộc dữ liệu và tiêu chí đánh giá riêng |
+| Đánh giá chất lượng model (evaluation) | Cần bộ dữ liệu vàng, tiêu chí chấm và quy trình chạy lại mỗi lần đổi model — tự nó dài hơn cả bài này. Mục 11.4 lo phần ghi vết, còn chấm điểm câu trả lời thì không |
 
 ### 1.4 Giả định
 
@@ -95,7 +99,7 @@ Bài dùng lại các thuật ngữ này nhiều lần, thống nhất cách hi�
 
 Điểm quan trọng của Netdata trong bối cảnh này: nó có collector `go.d/prometheus`, mà vLLM lại expose metric ở định dạng Prometheus tại `/metrics`. Nghĩa là một agent duy nhất lấy được cả metric hạ tầng (CPU, RAM, disk, cgroup từng container, GPU qua `nvidia-smi`) lẫn metric ứng dụng (TTFT, KV cache, số request đang chờ).
 
-Đây cũng là lý do bài này không dựng Prometheus và Grafana. Xem mục 12.6 để biết khi nào nên đổi ý.
+Đây cũng là lý do bài này không dựng Prometheus và Grafana. Xem mục 12.7 để biết khi nào nên đổi ý, và mục 12.6 để hiểu vì sao Prometheus không phải nơi đọc log hay trace.
 
 ---
 
@@ -116,6 +120,7 @@ flowchart TB
     subgraph backend["Mạng ai-backend — không publish ra ngoài"]
         V1["vLLM container A<br/>GPU 0 · loopback 8001"]
         V2["vLLM container B<br/>GPU 1 · loopback 8002"]
+        DB[("PostgreSQL<br/>virtual key · ghi vết")]
     end
 
     subgraph infra["Lớp hạ tầng"]
@@ -134,6 +139,7 @@ flowchart TB
     RP --> G
     G --> V1
     G --> V2
+    G --> DB
     V1 --> M
     V2 --> M
     V1 --> GPU
@@ -237,6 +243,7 @@ Làm mục này trước khi viết bất kỳ file Compose nào. Nếu để sa
 HF_TOKEN=
 VLLM_API_KEY=
 LITELLM_MASTER_KEY=
+LITELLM_DB_PASSWORD=
 NETDATA_HOSTNAME=gpu-node-01
 ```
 
@@ -252,6 +259,7 @@ Sinh khoá ngẫu nhiên thay vì tự nghĩ ra chuỗi:
 ```bash
 echo "VLLM_API_KEY=sk-vllm-$(openssl rand -hex 24)"       >> .env
 echo "LITELLM_MASTER_KEY=sk-master-$(openssl rand -hex 24)" >> .env
+echo "LITELLM_DB_PASSWORD=$(openssl rand -hex 20)"             >> .env
 ```
 
 `HF_TOKEN` lấy từ trang Access Tokens của tài khoản Hugging Face, chỉ cần quyền `read`.
@@ -388,6 +396,8 @@ services:
 volumes:
   hf-cache:
     external: true
+  litellm-pgdata:                             # chưa service nào dùng ở bước này
+                                              # PostgreSQL của LiteLLM ở mục 11.2 sẽ dùng
 
 networks:
   ai-backend:
@@ -431,7 +441,7 @@ docker image inspect vllm/vllm-openai:v0.10.1 --format '{{index .RepoDigests 0}}
     image: vllm/vllm-openai@sha256:<digest-lấy-từ-lệnh-trên>
 ```
 
-Áp dụng cho cả bốn image trong bài: vLLM, LiteLLM, Portainer, Netdata. Con số phiên bản trong các khối YAML chỉ là ví dụ minh hoạ cú pháp — hãy thay bằng tag thật mà bạn đã chạy thử.
+Áp dụng cho cả năm image trong bài: vLLM, LiteLLM, PostgreSQL, Portainer, Netdata. Con số phiên bản trong các khối YAML chỉ là ví dụ minh hoạ cú pháp — hãy thay bằng tag thật mà bạn đã chạy thử.
 
 ### 8.3 `ipc: host` và `shm_size` — chọn một, không dùng cả hai
 
@@ -577,9 +587,16 @@ Kết quả: đổi model chỉ là một commit sửa `--model` và `--served-m
 
 **Chiến lược B — hai model chung một GPU.** Cả hai container cùng `device_ids: ["0"]`, mỗi container `--gpu-memory-utilization 0.45`. Tiết kiệm phần cứng nhưng KV cache của mỗi model bị thu nhỏ, throughput giảm rõ khi tải cao. Theo cách tính ở mục 9.2, với GPU 24 GB thì mỗi model chỉ còn vài GB cho KV cache — đủ để demo, không đủ để phục vụ nhiều người.
 
+Nói thẳng về giới hạn của chiến lược B: `--gpu-memory-utilization` là **thoả thuận, không phải hàng rào**. Không có ai ép buộc cả — một container cấu hình sai vẫn tràn sang phần của container kia, và bạn chỉ biết khi cái còn lại chết vì `CUDA out of memory`. Cách này chấp nhận được khi hai container do cùng một người quản, không chấp nhận được khi hai đội khác nhau dùng chung một GPU.
+
+Cần chia GPU có ép buộc thật thì có hai đường, và cả hai đều nằm ngoài phạm vi bài này:
+
+- **MIG** trên A100 và H100 — cắt GPU thành các phần độc lập ở mức phần cứng. Cách ly mạnh nhất, đổi lại chỉ vài kiểu cắt cố định và chỉ có trên dòng card đó.
+- **[HAMi](https://project-hami.io/)** trên Kubernetes — chia theo dung lượng nhớ và theo lõi, chạy được trên card phổ thông. Nó chặn ở tầng thư viện bằng cách chèn vào lời gọi CUDA và NVML trong container, nên là ép buộc ở tầng phần mềm chứ không phải phần cứng, và đó là điều cần biết trước khi tin nó tuyệt đối.
+
 ### 11.2 Gateway LiteLLM
 
-Thêm hai service này vào **cùng file** `vllm-stack.yml` ở mục 8. `depends_on` chỉ có hiệu lực trong phạm vi một file Compose; nếu tách LiteLLM ra stack riêng thì điều kiện `service_healthy` sẽ bị bỏ qua và gateway có thể khởi động khi vLLM chưa sẵn sàng.
+Thêm ba service này vào **cùng file** `vllm-stack.yml` ở mục 8. `depends_on` chỉ có hiệu lực trong phạm vi một file Compose; nếu tách LiteLLM ra stack riêng thì điều kiện `service_healthy` sẽ bị bỏ qua và gateway có thể khởi động khi vLLM chưa sẵn sàng.
 
 ```yaml
   vllm-llama:
@@ -623,6 +640,31 @@ Thêm hai service này vào **cùng file** `vllm-stack.yml` ở mục 8. `depend
       mlops.role: inference
       mlops.model: llama3.1-8b
 
+  litellm-db:
+    image: postgres:16.4-alpine                     # ví dụ — pin tag đã kiểm thử
+    container_name: litellm-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: litellm
+      POSTGRES_USER: litellm
+      POSTGRES_PASSWORD: ${LITELLM_DB_PASSWORD}
+    volumes:
+      - litellm-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U litellm -d litellm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 200
+    security_opt:
+      - no-new-privileges:true
+    networks: [ai-backend]                          # không publish cổng nào, xem 11.5
+    labels:
+      mlops.role: gateway-store
+
   litellm:
     image: ghcr.io/berriai/litellm:v1.55.8-stable   # ví dụ — pin tag đã kiểm thử
     container_name: litellm
@@ -632,6 +674,7 @@ Thêm hai service này vào **cùng file** `vllm-stack.yml` ở mục 8. `depend
     environment:
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY}
       VLLM_API_KEY: ${VLLM_API_KEY}
+      DATABASE_URL: postgresql://litellm:${LITELLM_DB_PASSWORD}@litellm-db:5432/litellm
     volumes:
       - ./litellm-config.yaml:/app/config.yaml:ro
     command: ["--config", "/app/config.yaml", "--port", "4000"]
@@ -641,11 +684,13 @@ Thêm hai service này vào **cùng file** `vllm-stack.yml` ở mục 8. `depend
       interval: 30s
       timeout: 5s
       retries: 3
-      start_period: 30s
+      start_period: 60s
     depends_on:
       vllm-qwen:
         condition: service_healthy
       vllm-llama:
+        condition: service_healthy
+      litellm-db:
         condition: service_healthy
     mem_limit: 1g
     cpus: 1.0
@@ -656,6 +701,8 @@ Thêm hai service này vào **cùng file** `vllm-stack.yml` ở mục 8. `depend
     labels:
       mlops.role: gateway
 ```
+
+Khối trên là phần **thêm vào** `vllm-stack.yml`, nên `litellm-pgdata` phải khai trong mục `volumes:` đã có sẵn từ mục 8, đừng tạo mục `volumes:` thứ hai — YAML chỉ nhận khoá cuối cùng và bạn sẽ mất `hf-cache` mà không có cảnh báo nào.
 
 Healthcheck của LiteLLM dùng `python` thay vì `curl` vì image dựa trên Python và không chắc có sẵn `curl`. Vẫn nên xác nhận một lần:
 
@@ -684,13 +731,21 @@ model_list:
 
 general_settings:
   master_key: os.environ/LITELLM_MASTER_KEY
+  database_url: os.environ/DATABASE_URL
+  store_prompts_in_spend_logs: false      # mặc định an toàn, xem 11.4
+  maximum_spend_logs_retention_period: 30d
+  maximum_spend_logs_retention_interval: 24h
 
 litellm_settings:
   drop_params: true
   request_timeout: 600
+  turn_off_message_logging: true          # không đẩy nội dung prompt ra callback
+  redact_user_api_key_info: true
 ```
 
 > **File này phải nằm cạnh file Compose trong Git.** LiteLLM mount nó bằng đường dẫn tương đối `./litellm-config.yaml`, mà đường dẫn tương đối được tính từ thư mục chứa file Compose. Deploy bằng **Repository** thì đúng, vì Portainer clone cả repo nên hai file nằm cạnh nhau. Deploy bằng **Web editor** ở mục 10.1 thì hỏng, vì chỉ có nội dung Compose được dán vào, không có file config đi kèm — khi đó Docker tạo một thư mục rỗng đúng chỗ đó và LiteLLM khởi động lỗi. File này không chứa giá trị bí mật nào, chỉ tham chiếu biến qua `os.environ`, nên commit được an toàn.
+
+Bốn khoá liên quan tới ghi vết — `store_prompts_in_spend_logs`, `maximum_spend_logs_retention_period`, `turn_off_message_logging`, `redact_user_api_key_info` — giải thích ở mục 11.4 và 11.5. Tên khoá của LiteLLM có thay đổi giữa các phiên bản, nên sau khi pin tag hãy đối chiếu lại với [trang config settings](https://docs.litellm.ai/docs/proxy/config_settings) của đúng phiên bản đó. Một khoá bị gõ sai tên sẽ **bị bỏ qua im lặng**, và với khoá che dữ liệu thì im lặng nghĩa là dữ liệu vẫn được ghi.
 
 `api_base` trỏ vào **tên service** trên mạng `ai-backend`, không phải `127.0.0.1`. Đây là khác biệt so với cấu hình scrape của Netdata ở mục 12.4, và là điểm hay gây nhầm: LiteLLM là container trong mạng Docker, Netdata là tiến trình trên host.
 
@@ -701,6 +756,69 @@ curl http://127.0.0.1:4000/v1/chat/completions \
   -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
   -H "Content-Type: application/json" \
   -d '{"model":"qwen2.5-7b","messages":[{"role":"user","content":"Xin chào"}]}'
+```
+
+### 11.4 Ghi vết request — thứ metric không trả lời được
+
+Mục 12 cho bạn **metric**: tổng hợp theo thời gian, biết hệ thống đang chậm. Mục này cho bạn **trace**: bản ghi từng request, biết *request nào* chậm và *ai* gọi nó. Hai thứ khác nhau và không thay thế nhau. Khi TTFT trung bình tăng gấp đôi, metric nói "có chuyện", chỉ trace mới nói được chuyện đó đến từ một đội đang chạy batch với prompt 8.000 token.
+
+LiteLLM là nơi đúng để đặt, vì nó là điểm duy nhất mọi request đi qua. Nhưng bảng ghi vết của nó nằm trong PostgreSQL, nên **không có `DATABASE_URL` thì không có gì được ghi lại** — đó là lý do mục 11.2 thêm service `litellm-db`.
+
+Cùng một database này cũng là thứ làm cho **virtual key và quota** hoạt động. Không có nó, `/key/generate` không dùng được và bạn chỉ còn đúng một `LITELLM_MASTER_KEY` dùng chung cho tất cả — không tách được hạn mức theo đội, không thu hồi được key của riêng một ứng dụng.
+
+Sau khi stack lên, kiểm tra bảng đã được tạo:
+
+```bash
+docker exec litellm-db psql -U litellm -d litellm -c '\dt' | grep -i spend
+```
+
+Gọi vài request qua gateway rồi xem bản ghi:
+
+```bash
+docker exec litellm-db psql -U litellm -d litellm -c \
+  'SELECT "startTime", model, "user", total_tokens, spend FROM "LiteLLM_SpendLogs" ORDER BY "startTime" DESC LIMIT 5;'
+```
+
+Tạo key riêng cho một đội, kèm hạn mức:
+
+```bash
+curl -X POST http://127.0.0.1:4000/key/generate \
+  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"models":["qwen2.5-7b"],"max_budget":50,"budget_duration":"30d","metadata":{"team":"crm"}}'
+```
+
+### 11.5 Ba mức ghi vết và cái giá của mức cao nhất
+
+Đây là quyết định về chính sách dữ liệu, không phải quyết định kỹ thuật. Chọn nhầm mức là tự tay phá lý do số một khiến bạn tự chạy LLM.
+
+| Mức | Ghi lại gì | Trả lời được câu hỏi nào | Rủi ro |
+|---|---|---|---|
+| **0** — không DB | Không gì cả, chỉ log stdout của container | Gần như không | Không có gì để lộ, cũng không có gì để điều tra |
+| **1** — metadata (khuyến nghị) | Thời điểm, model, key nào gọi, số token, độ trễ, thành công hay lỗi | Ai dùng nhiều, request nào chậm, chi phí theo đội, lỗi tăng từ lúc nào | Thấp — không có nội dung hội thoại |
+| **2** — toàn văn | Thêm nguyên prompt và câu trả lời | Vì sao model trả lời sai, tái hiện lại lỗi, làm dữ liệu đánh giá | Cao — bạn vừa tạo một kho chứa đúng thứ dữ liệu nhạy cảm mà bạn tự chạy LLM để nó không ra ngoài |
+
+Cấu hình ở mục 11.3 đặt sẵn **mức 1**: `store_prompts_in_spend_logs: false` và `turn_off_message_logging: true`. Đây là mặc định nên giữ.
+
+Nếu thật sự cần mức 2, phải quyết ba việc **trước khi** bật, không phải sau:
+
+1. **Thời hạn xoá.** `maximum_spend_logs_retention_period` trong mục 11.3 đặt 30 ngày. Không đặt thì bảng phình vô hạn và bạn đang giữ hội thoại của người dùng vĩnh viễn.
+2. **Ai được đọc.** Bảng này nằm trong PostgreSQL, không có phân quyền theo cột. Ai vào được database là đọc được mọi hội thoại của mọi người.
+3. **Có phải thông báo cho người dùng không.** Câu này thường không phải câu hỏi kỹ thuật. Hỏi bộ phận pháp chế trước, đừng hỏi sau.
+
+> **Kiểm tra thật, đừng tin cờ cấu hình.** Đã từng có lỗi trong LiteLLM khi bật đồng thời `turn_off_message_logging: true` và `store_prompts_in_spend_logs: true`: câu trả lời được che đúng, nhưng **prompt của người dùng vẫn nằm nguyên văn** trong trường `proxy_server_request` thuộc cột `metadata` của bảng `LiteLLM_SpendLogs`. Lỗi này đã được vá, nhưng bài học thì không hết hạn: cờ che dữ liệu là thứ phải tự kiểm chứng trên đúng phiên bản bạn pin, chứ không phải thứ để tin.
+
+```bash
+docker exec litellm-db psql -U litellm -d litellm -c \
+  'SELECT metadata FROM "LiteLLM_SpendLogs" ORDER BY "startTime" DESC LIMIT 1;' | grep -i "redacted\|messages"
+```
+
+Gọi một request có chuỗi dễ nhận biết, ví dụ `"content":"CANARY-12345"`, rồi tìm lại chuỗi đó trong database. Nếu thấy nó, cờ che của bạn không hoạt động:
+
+```bash
+docker exec litellm-db psql -U litellm -d litellm -c \
+  "SELECT count(*) FROM \"LiteLLM_SpendLogs\" WHERE metadata::text LIKE '%CANARY-12345%';"
+# kỳ vọng ở mức 1: 0
 ```
 
 ---
@@ -837,6 +955,29 @@ jobs:
 
 URL dùng `127.0.0.1` chứ không phải tên service, vì Netdata chạy trên host network. Đây chính là lý do mục 8.1 giữ lại phần `ports` bind loopback.
 
+LiteLLM cũng xuất được metric ở đúng định dạng này, và đây là tầng duy nhất nhìn thấy **ai** đang gọi. Bật trong `litellm-config.yaml`:
+
+```yaml
+litellm_settings:
+  callbacks: ["prometheus"]
+```
+
+Rồi thêm một job nữa vào cùng file `go.d/prometheus.conf`:
+
+```yaml
+  - name: litellm
+    url: http://127.0.0.1:4000/metrics
+    update_every: 5
+    # bearer_token_file: /etc/netdata/litellm-token   # bản LiteLLM mới yêu cầu xác thực
+    selector:
+      allow:
+        - litellm_*
+```
+
+Từ một phiên bản LiteLLM trở đi, `/metrics` yêu cầu API key. Nếu job báo 401, ghi key vào một file rồi trỏ `bearer_token_file` vào đó — collector `go.d/prometheus` nhận cả `bearer_token_file`, `username`/`password` lẫn `headers`. Đối chiếu tài liệu collector của đúng bản Netdata bạn dùng.
+
+Cái này bổ sung cho nhóm `vllm:*` chứ không thay thế: `vllm:*` cho biết **GPU đang chịu gì**, `litellm_*` cho biết **ai gây ra chuyện đó** — token và chi phí theo từng key, độ trễ và tỉ lệ lỗi theo từng model, trạng thái fallback.
+
 Restart rồi kiểm tra collector đã chạy:
 
 ```bash
@@ -904,7 +1045,21 @@ docker exec -it netdata edit-config health_alarm_notify.conf
 docker exec -it netdata /usr/libexec/netdata/plugins.d/alarm-notify.sh test
 ```
 
-### 12.6 Khi nào nên đổi sang Prometheus và Grafana
+### 12.6 Ba tín hiệu, ba nơi đọc — Prometheus không chứa log và trace
+
+Đây là chỗ nhầm phổ biến nhất khi nói về observability, nên nói rõ trước khi sang mục sau.
+
+| Tín hiệu | Là gì | Đọc ở đâu trong bài này | Trả lời câu hỏi |
+|---|---|---|---|
+| **Metric** | Số theo thời gian, đã tổng hợp | Netdata, mục 12.4 | Hệ thống có đang chậm không |
+| **Log** | Dòng chữ do tiến trình in ra | `docker logs`, Portainer, mục 13.1 | Container chết vì lỗi gì |
+| **Trace** | Bản ghi từng request | Bảng `LiteLLM_SpendLogs`, mục 11.4 | Request nào chậm và ai gọi nó |
+
+**Prometheus chỉ giữ tín hiệu thứ nhất.** Nó là cơ sở dữ liệu chuỗi thời gian cho số, không phải nơi chứa log hay trace. Lý do không phải là thiếu tính năng mà là kiến trúc: mỗi tổ hợp nhãn khác nhau tạo ra một chuỗi riêng, nên nhét `request_id` hay nội dung prompt vào nhãn sẽ làm số chuỗi nổ theo số request và giết chết cả hệ thống. Đây gọi là vấn đề cardinality, và nó là lý do ba tín hiệu luôn cần ba loại kho khác nhau.
+
+Nói cách khác: dù bạn có dựng Prometheus theo mục 12.7 thì vẫn **không** đọc được trace và log ở đó. Muốn gom trace về một chỗ thì cần Tempo, Jaeger hoặc Langfuse; muốn gom log thì cần Loki hoặc Elasticsearch. Ở quy mô một đến hai node, ba nơi đọc riêng là chấp nhận được và mình chọn như vậy có ý thức. Khi nào thấy phiền vì phải nhảy qua lại ba chỗ, đó là lúc dựng một OpenTelemetry collector đứng giữa — LiteLLM có sẵn callback `otel` để đẩy trace vào đó.
+
+### 12.7 Khi nào nên đổi sang Prometheus và Grafana
 
 Với quy mô một đến vài node GPU, Netdata đã bao trọn: thu thập, lưu trữ nhiều tầng bằng dbengine, dashboard tự sinh, và alarm engine. Bạn tiết kiệm được ba container và toàn bộ công sức viết dashboard.
 
@@ -953,13 +1108,14 @@ Nguyên tắc xuyên suốt: không bao giờ có khoảng thời gian không c�
 | `portainer_data` | `docker run --rm -v portainer_data:/data -v "$PWD":/backup alpine tar czf /backup/portainer.tgz /data` |
 | `netdataconfig` và `netdatalib` | Tương tự, chứa cấu hình collector, alarm và lịch sử metric |
 | `.env` trên server | Backup riêng vào nơi quản lý secret, không để chung với backup hạ tầng |
+| `litellm-pgdata` | `docker exec litellm-db pg_dump -U litellm litellm \| gzip > litellm-$(date +%F).sql.gz` — chứa virtual key, hạn mức và toàn bộ bản ghi vết ở mục 11.4 |
 | `hf-cache` | Không bắt buộc, tải lại được; nhưng nên giữ để tránh tải lại hàng chục GB |
 
 ### 13.4 Nhịp kiểm tra định kỳ
 
 | Tần suất | Việc cần làm |
 |---|---|
-| Hàng ngày | Liếc trạng thái `healthy` của năm container và biểu đồ nhiệt độ GPU |
+| Hàng ngày | Liếc trạng thái `healthy` của sáu container và biểu đồ nhiệt độ GPU |
 | Hàng tuần | So TTFT và throughput với baseline; xem có alarm nào lặp lại nhiều lần |
 | Hàng tháng | Quét image bằng Trivy theo mục 14.4, cân nhắc nâng tag đã pin |
 | Hàng quý | Diễn tập khôi phục: dựng lại toàn bộ stack từ Git và backup volume trên một máy sạch |
@@ -974,6 +1130,7 @@ Mục cuối cùng là mục hay bị bỏ nhất và cũng là mục duy nhất
 
 - **Không cổng nào bind vào `0.0.0.0`.** Cả bốn dịch vụ trong bài đều bind `127.0.0.1`, trừ Netdata phải xử lý riêng theo mục 12.2 vì chạy host network.
 - **vLLM không expose ra ngoài host.** Client đi qua gateway; các container gọi nhau qua `ai-backend` bằng tên service.
+- **PostgreSQL của LiteLLM không publish cổng nào**, kể cả loopback. Nó chỉ cần được LiteLLM gọi qua mạng `ai-backend`; muốn truy vấn thì dùng `docker exec` như mục 11.4.
 - **Luôn đặt `VLLM_API_KEY`.** Một endpoint vLLM mở là một GPU miễn phí cho người lạ.
 - Dòng kiểm tra nên đưa vào quy trình nghiệm thu:
 
@@ -1003,13 +1160,15 @@ trivy image --severity HIGH,CRITICAL vllm/vllm-openai:v0.10.1
 
 ### 14.5 Secret
 
+Bản ghi vết ở mục 11.5 cũng là dữ liệu nhạy cảm: nếu bật lưu toàn văn prompt, database của LiteLLM trở thành nơi tập trung đúng thứ dữ liệu mà bạn tự chạy LLM để giữ trong nhà. Đặt thời hạn xoá và giới hạn quyền đọc trước khi bật, đừng để sau.
+
 Nhắc lại mục 6 vì đây là chỗ hay hỏng nhất: `.env` không bao giờ vào Git, `.env.example` luôn để giá trị rỗng, secret khi deploy bằng Portainer thì khai trong UI. Token đã lỡ đẩy lên remote phải thu hồi chứ không chỉ xoá.
 
 ---
 
 ## 15. Checklist nghiệm thu
 
-Đủ 17 mục dưới đây thì hệ thống đạt mức "vận hành được", không chỉ "chạy được".
+Đủ 19 mục dưới đây thì hệ thống đạt mức "vận hành được", không chỉ "chạy được".
 
 **Cấu hình và triển khai**
 
@@ -1021,7 +1180,7 @@ Nhắc lại mục 6 vì đây là chỗ hay hỏng nhất: `.env` không bao gi
 
 **Độ tin cậy**
 
-- [ ] Cả năm service đều có healthcheck và đều đã thực sự đạt trạng thái `healthy` một lần
+- [ ] Cả sáu service đều có healthcheck và đều đã thực sự đạt trạng thái `healthy` một lần
 - [ ] `start_period` của container inference đủ dài cho lần tải model đầu tiên
 - [ ] Gateway khởi động sau lớp serving nhờ `depends_on` với `condition: service_healthy`
 - [ ] Mọi service có `mem_limit`; service không phải inference có thêm `cpus` và `pids_limit`
@@ -1032,6 +1191,7 @@ Nhắc lại mục 6 vì đây là chỗ hay hỏng nhất: `.env` không bao gi
 - [ ] Không cổng nào của vLLM, LiteLLM, Portainer, Netdata mở trực tiếp ra Internet
 - [ ] `VLLM_API_KEY` đã bật, `curl` vào `/v1/models` không kèm key trả về 401
 - [ ] Netdata đã giới hạn binding hoặc đã có xác thực đứng trước
+- [ ] Đã quyết định rõ mức ghi vết theo mục 11.5, và nếu lưu toàn văn prompt thì đã đặt thời hạn xoá
 - [ ] Đã quét image bằng Trivy và lưu lại kết quả làm mốc so sánh
 
 **Quan sát**
@@ -1039,6 +1199,7 @@ Nhắc lại mục 6 vì đây là chỗ hay hỏng nhất: `.env` không bao gi
 - [ ] Netdata thu được đồng thời metric hạ tầng, metric GPU và nhóm `vllm:*`
 - [ ] Có alarm cho `num_requests_waiting` và `gpu_cache_usage_perc`, và đã bắn thử thành công ra kênh chat
 - [ ] Đã ghi lại baseline TTFT và throughput ở mức tải bình thường
+- [ ] Bảng `LiteLLM_SpendLogs` có bản ghi sau khi gọi thử, và virtual key tạo được bằng `/key/generate`
 
 ---
 
@@ -1057,6 +1218,9 @@ Nhắc lại mục 6 vì đây là chỗ hay hỏng nhất: `.env` không bao gi
 | Tên container hiện dạng hash trong Netdata | Chưa mount `docker.sock` | Thêm mount ở chế độ `ro` rồi restart |
 | LiteLLM báo lỗi kết nối tới vLLM | `api_base` trỏ vào `127.0.0.1` thay vì tên service | Trong mạng Docker phải dùng `http://vllm-qwen:8000/v1`, mục 11.3 |
 | Stack chạy tay thì được, deploy bằng Portainer Git thì thiếu biến | Portainer không đọc `.env` trên server | Khai biến trong mục Environment variables của stack, mục 6.3 |
+| Bảng `LiteLLM_SpendLogs` trống dù đã gọi request | Thiếu `DATABASE_URL`, hoặc `disable_spend_logs` đang bật | Kiểm tra biến môi trường của container `litellm`, xem mục 11.4 |
+| `/key/generate` trả lỗi | LiteLLM chưa nối được PostgreSQL | Virtual key cần database, không chạy được ở chế độ không DB, mục 11.4 |
+| Tìm thấy nguyên văn prompt trong database dù đã bật cờ che | Cờ che không phủ hết mọi trường, tuỳ phiên bản | Chạy phép thử chuỗi canary ở mục 11.5 trên đúng tag bạn pin |
 | Portainer luôn `unhealthy` dù dashboard vẫn vào được | Image không có `wget` nên healthcheck luôn thất bại | Kiểm tra bằng `docker exec portainer wget --version`, xử lý theo mục 7 |
 
 ---
@@ -1067,10 +1231,13 @@ Nhắc lại mục 6 vì đây là chỗ hay hỏng nhất: `.env` không bao gi
 |---|---|
 | [docs.vllm.ai](https://docs.vllm.ai/) | Tham số dòng lệnh, API tương thích OpenAI, danh sách metric |
 | [docs.litellm.ai](https://docs.litellm.ai/) | Cấu hình `model_list`, quản lý key và quota |
+| [docs.litellm.ai — Logging](https://docs.litellm.ai/docs/proxy/logging) | Callback, `turn_off_message_logging`, các tuỳ chọn che dữ liệu |
+| [docs.litellm.ai — Virtual Keys](https://docs.litellm.ai/docs/proxy/virtual_keys) | Yêu cầu database, `/key/generate`, hạn mức theo key |
 | [docs.portainer.io](https://docs.portainer.io/) | Stack từ Git, GitOps updates, Access control |
 | [learn.netdata.cloud](https://learn.netdata.cloud/) | Collector `go.d`, cú pháp file health, `health_alarm_notify.conf` |
 | [docs.nvidia.com — Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) | Cài đặt và cấu hình runtime GPU |
 | [trivy.dev](https://trivy.dev/) | Quét lỗ hổng image |
+| [project-hami.io](https://project-hami.io/) | Chia và ép buộc hạn mức GPU trên Kubernetes, khi vượt quy mô của bài này |
 | [docs.docker.com — Compose](https://docs.docker.com/reference/compose-file/) | Ngữ nghĩa chính xác của `deploy`, `ipc`, `depends_on` |
 
 Các đường dẫn trên trỏ vào trang gốc của dự án thay vì trang con, vì cấu trúc tài liệu của các dự án này thay đổi khá thường xuyên.
@@ -1091,3 +1258,7 @@ Bộ ba vLLM, Portainer CE và Netdata cho bạn một cụm inference đủ ngh
 Có đủ bốn thứ đó thì bạn đang vận hành một hệ thống, chứ không phải trông một con server.
 
 Khi nào nên rời khỏi kiến trúc này: khi cần tự động co giãn theo tải, khi số node vượt quá mức một người nắm hết được, hoặc khi nhiều đội cùng cần deploy độc lập lên chung hạ tầng. Ba dấu hiệu đó là lúc Kubernetes trả lại giá trị xứng với độ phức tạp nó mang theo — trước đó thì chưa.
+
+Có một dấu hiệu thứ tư ít được nhắc: **nhiều đội cần dùng chung một GPU và cần được ép buộc hạn mức thật.** Cách chia bằng `--gpu-memory-utilization` ở mục 11.1 chỉ là thoả thuận giữa các container, không phải hàng rào. Khi cần hàng rào thật thì [HAMi](https://project-hami.io/) là lựa chọn đáng xem — dự án CNCF ở mức Incubating, chia GPU theo dung lượng nhớ và theo lõi trên Kubernetes, chạy được cả trên card phổ thông chứ không chỉ A100 và H100 như MIG.
+
+Lưu ý khi đọc lời khuyên "lên K8s": HAMi giải bài toán **chia thiết bị**, không phải bài toán **phục vụ model**. Lên K8s thì vLLM vẫn ở nguyên đó, chỉ là được đóng gói lại và cần thêm một lớp điều phối như KServe hoặc Ray Serve. Đừng nghĩ K8s cộng HAMi là thay thế được toàn bộ những gì bài này làm.

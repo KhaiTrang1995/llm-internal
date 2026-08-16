@@ -1366,7 +1366,7 @@
             <div class="hero-ctas">
               <a href="01-huong-dan-vllm-portainer-netdata.md" class="btn btn-primary" data-i18n="cta_guide">Đọc hướng dẫn</a>
               <a href="#architecture" class="btn btn-secondary" data-i18n="cta_arch">Xem kiến trúc</a>
-              <a href="diagrams/architecture-llm-noi-bo.drawio" class="btn btn-ghost" data-i18n="cta_drawio">Tải sơ đồ .drawio</a>
+              <a href="diagrams/architecture-llm-noi-bo.drawio" class="btn btn-ghost drawio-link" data-i18n="cta_drawio">Tải sơ đồ .drawio</a>
             </div>
           </div>
 
@@ -1418,8 +1418,8 @@
 
         <div class="arch-grid">
           <figure class="arch-card wide fade-up">
-            <a class="arch-paper" href="diagrams/architecture-llm-noi-bo.png" target="_blank" rel="noopener">
-              <img src="diagrams/architecture-llm-noi-bo.png" alt="Kiến trúc cụm inference LLM nội bộ" loading="lazy">
+            <a class="arch-paper" id="archPaper" href="diagrams/architecture-llm-noi-bo.png" target="_blank" rel="noopener">
+              <img id="archImg" src="diagrams/architecture-llm-noi-bo.png" alt="Kiến trúc cụm inference LLM nội bộ" loading="lazy">
             </a>
             <figcaption><b data-i18n="arch_c1_t">Toàn cảnh cụm inference</b><span data-i18n="arch_c1_d">người dùng → DMZ → ứng dụng → gateway → vLLM → hạ tầng, cùng lớp vận hành bên phải</span></figcaption>
           </figure>
@@ -1529,7 +1529,7 @@
             <div class="doc-links">
               <a href="01-huong-dan-vllm-portainer-netdata.md" class="btn btn-secondary btn-sm" data-i18n="cta_guide">Đọc hướng dẫn</a>
               <a href="README.md" class="btn btn-ghost btn-sm">README</a>
-              <a href="diagrams/architecture-llm-noi-bo.drawio" class="btn btn-ghost btn-sm">.drawio</a>
+              <a href="diagrams/architecture-llm-noi-bo.drawio" class="btn btn-ghost btn-sm drawio-link">.drawio</a>
             </div>
           </div>
           <pre class="tree-code" id="treeCode" aria-label="Repository tree"></pre>
@@ -1561,7 +1561,7 @@
    Change this single line after creating the repo.      */
 const REPO_URL = "https://github.com/KhaiTrang1995/llm-internal";
 const GUIDE_PATH = "01-huong-dan-vllm-portainer-netdata.md";
-const POST_PATH  = "02-bai-dang-cong-dong.md";
+const POST_PATH  = "llm-bai-dang-cong-dong.md";
 
 /* ── i18n ─────────────────────────────────────────── */
 const I18N = {
@@ -1594,7 +1594,10 @@ const I18N = {
     arch_desc: "Sáu lớp theo luồng request, cộng một lớp vận hành cắt ngang. Bấm vào sơ đồ để mở bản đầy đủ.",
     arch_c1_t: "Toàn cảnh cụm inference",
     arch_c1_d: "người dùng → DMZ → ứng dụng → gateway → vLLM → hạ tầng, cùng lớp vận hành bên phải",
-    arch_note: 'Sơ đồ vẽ bằng core shape của draw.io nên mở được ở mọi máy, không cần bật thêm shape library. File nguồn <code>.drawio</code> nằm trong <code>diagrams/</code> — mở bằng draw.io Desktop, diagrams.net hoặc extension Draw.io Integration của VS Code.',
+    arch_png: 'diagrams/architecture-llm-noi-bo.png',
+    arch_drawio: 'diagrams/architecture-llm-noi-bo.drawio',
+    arch_alt: 'Kiến trúc cụm inference LLM nội bộ',
+    arch_note: 'Sơ đồ vẽ bằng core shape của draw.io nên mở được ở mọi máy, không cần bật thêm shape library. File nguồn <code>.drawio</code> nằm trong <code>diagrams/</code> — mở bằng draw.io Desktop, diagrams.net hoặc extension Draw.io Integration của VS Code. Bản tiếng Anh của cùng sơ đồ này là <code>architecture-llm-internal-en.drawio</code>, hiện ra khi bạn chuyển sang EN.',
 
     flow_solid_key: "Nét liền",
     flow_solid_t: "Luồng request",
@@ -1661,7 +1664,9 @@ const I18N = {
     struct_body: "Toàn bộ case study nằm trong một repo phẳng: hướng dẫn triển khai, sơ đồ nguồn draw.io, và trang landing này.",
     tree_c_landing: "# trang này",
     tree_c_guide: "# hướng dẫn 18 phần",
-    tree_c_post: "# bản tóm tắt chia sẻ",
+    tree_c_post: "# bài đăng cộng đồng, 10 mục",
+    tree_c_src_en: "# sơ đồ nguồn bản tiếng Anh",
+    tree_c_png_en: "# PNG @2x bản tiếng Anh",
     tree_c_src: "# nguồn, mở bằng draw.io",
     tree_c_png: "# bản xuất @2x",
     tree_c_license: "# CC BY-NC-SA 4.0",
@@ -1714,7 +1719,10 @@ const I18N = {
     arch_desc: "Six layers along the request path, plus one operations layer cutting across them. Click the diagram to open it full size.",
     arch_c1_t: "The whole inference cluster",
     arch_c1_d: "users → DMZ → apps → gateway → vLLM → infrastructure, with the operations layer on the right",
-    arch_note: 'The diagram uses only draw.io core shapes, so it opens anywhere without enabling extra shape libraries. The <code>.drawio</code> source lives in <code>diagrams/</code> — open it with draw.io Desktop, diagrams.net, or the VS Code Draw.io Integration extension.',
+    arch_png: 'diagrams/architecture-llm-internal-en.png',
+    arch_drawio: 'diagrams/architecture-llm-internal-en.drawio',
+    arch_alt: 'Internal LLM inference cluster architecture',
+    arch_note: 'The diagram uses only draw.io core shapes, so it opens anywhere without enabling extra shape libraries. The <code>.drawio</code> source lives in <code>diagrams/</code> — open it with draw.io Desktop, diagrams.net, or the VS Code Draw.io Integration extension. This page shows the English diagram; the Vietnamese original is <code>architecture-llm-noi-bo.drawio</code>.',
 
     flow_solid_key: "Solid line",
     flow_solid_t: "Request path",
@@ -1781,7 +1789,9 @@ const I18N = {
     struct_body: "The whole case study lives in one flat repo: the deployment guide, the draw.io source diagram, and this landing page.",
     tree_c_landing: "# this page",
     tree_c_guide: "# 18-part guide (VI)",
-    tree_c_post: "# ready-made summary (VI)",
+    tree_c_post: "# community article, 10 parts (VI)",
+    tree_c_src_en: "# English source diagram",
+    tree_c_png_en: "# English @2x PNG export",
     tree_c_src: "# source, open in draw.io",
     tree_c_png: "# @2x export",
     tree_c_license: "# CC BY-NC-SA 4.0",
@@ -2077,8 +2087,8 @@ const CHECKLIST = [
     en: "<code>.env.example</code> is committed and the real <code>.env</code> stays out of Git",
   },
   {
-    vi: "Cả năm service đều có <code>healthcheck</code> và đã thực sự đạt <code>healthy</code> một lần",
-    en: "All five services have a <code>healthcheck</code> and have each reached <code>healthy</code> at least once",
+    vi: "Cả sáu service đều có <code>healthcheck</code> và đã thực sự đạt <code>healthy</code> một lần",
+    en: "All six services have a <code>healthcheck</code> and have each reached <code>healthy</code> at least once",
   },
   {
     vi: "<code>start_period</code> của container inference đủ dài cho lần tải model đầu tiên",
@@ -2109,6 +2119,10 @@ const CHECKLIST = [
     en: "Netdata is either bound to loopback or sits behind authentication",
   },
   {
+    vi: "Đã quyết định rõ mức ghi vết request; nếu lưu toàn văn prompt thì đã đặt thời hạn xoá",
+    en: "The request-tracing level is an explicit decision; if full prompts are stored, a retention period is set",
+  },
+  {
     vi: "Đã quét image bằng Trivy và lưu kết quả làm mốc so sánh",
     en: "Images have been scanned with Trivy and the result kept as a baseline",
   },
@@ -2123,6 +2137,10 @@ const CHECKLIST = [
   {
     vi: "Đã ghi lại baseline TTFT và throughput ở mức tải bình thường",
     en: "A TTFT and throughput baseline under normal load has been recorded",
+  },
+  {
+    vi: "<code>LiteLLM_SpendLogs</code> có bản ghi sau khi gọi thử, và <code>/key/generate</code> tạo được virtual key",
+    en: "<code>LiteLLM_SpendLogs</code> receives rows after a test call, and <code>/key/generate</code> issues a virtual key",
   },
 ];
 
@@ -2209,8 +2227,10 @@ function renderTree() {
 ├── <span class="f">${POST_PATH}</span>
 │                                     <span class="c">${t("tree_c_post")}</span>
 ├── <span class="d">diagrams/</span>
-│   ├── <span class="f">architecture-llm-noi-bo.drawio</span>  <span class="c">${t("tree_c_src")}</span>
-│   └── <span class="f">architecture-llm-noi-bo.png</span>     <span class="c">${t("tree_c_png")}</span>
+│   ├── <span class="f">architecture-llm-noi-bo.drawio</span>      <span class="c">${t("tree_c_src")}</span>
+│   ├── <span class="f">architecture-llm-noi-bo.png</span>         <span class="c">${t("tree_c_png")}</span>
+│   ├── <span class="f">architecture-llm-internal-en.drawio</span> <span class="c">${t("tree_c_src_en")}</span>
+│   └── <span class="f">architecture-llm-internal-en.png</span>    <span class="c">${t("tree_c_png_en")}</span>
 ├── <span class="f">LICENSE</span>                           <span class="c">${t("tree_c_license")}</span>
 └── <span class="f">.gitignore</span>`;
 }
@@ -2364,6 +2384,12 @@ function applyI18n() {
   document.title = currentLang === "vi"
     ? "LLM nội bộ · vLLM + Portainer CE + Netdata"
     : "Self-hosted LLM · vLLM + Portainer CE + Netdata";
+
+  const archImg = document.getElementById("archImg");
+  const archPaper = document.getElementById("archPaper");
+  if (archImg) { archImg.src = t("arch_png"); archImg.alt = t("arch_alt"); }
+  if (archPaper) archPaper.href = t("arch_png");
+  document.querySelectorAll("a.drawio-link").forEach((a) => { a.href = t("arch_drawio"); });
 
   renderTree();
   renderStack();
